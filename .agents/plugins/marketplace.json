@@ -1,0 +1,20 @@
+{
+  "name": "shaula",
+  "interface": {
+    "displayName": "Shaula"
+  },
+  "plugins": [
+    {
+      "name": "shaula-skill-router",
+      "source": {
+        "source": "local",
+        "path": "./plugins/shaula-skill-router"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

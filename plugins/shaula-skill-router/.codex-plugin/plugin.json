@@ -1,0 +1,38 @@
+{
+  "name": "shaula-skill-router",
+  "version": "0.3.0",
+  "description": "Find the right agent skill for a task, in Chinese or English: it searches the skills already installed on this machine, on the machine. Adds the search tools and teaches the agent when to search and how to read the results.",
+  "author": {
+    "name": "shaula-ai"
+  },
+  "homepage": "https://github.com/shaula-ai/Shaula-Skill-Router",
+  "license": "Apache-2.0",
+  "keywords": [
+    "skills",
+    "search",
+    "mcp",
+    "agent-skills",
+    "discovery"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Shaula Skill Router",
+    "shortDescription": "Find the right skill for a task",
+    "longDescription": "Search for agent skills in Chinese or English. It searches the skills already installed on this machine for Claude Code and Codex, on the machine, and returns a short ranked list. Needs the shaula-skill-router Python package; see the plugin's README.",
+    "developerName": "shaula-ai",
+    "category": "Productivity",
+    "capabilities": [
+      "Read"
+    ],
+    "defaultPrompt": [
+      "Is there a skill for turning a spreadsheet into a slide deck?",
+      "My website loads slowly. Find a skill that can help me work out why.",
+      "有沒有 skill 可以幫我審查合約？"
+    ],
+    "websiteURL": "https://github.com/shaula-ai/Shaula-Skill-Router",
+    "supportURL": "https://github.com/shaula-ai/Shaula-Skill-Router/issues",
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png"
+  }
+}

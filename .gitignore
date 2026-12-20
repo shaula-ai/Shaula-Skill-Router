@@ -1,0 +1,51 @@
+# FAISS indices (rebuild locally with shaula-build-index)
+*.faiss
+cli_meta.json
+trigger_meta.json
+example_meta.json
+model_info.json
+refreshed.json
+*.sqlite
+description-*.npy
+
+# Packed or sealed indexes
+*.spx
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Build / packaging
+*.egg-info/
+dist/
+build/
+*.egg
+*.whl
+.eggs/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Env files
+.env
+*.env.local

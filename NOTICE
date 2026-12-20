@@ -1,0 +1,22 @@
+Shaula Skill Router
+Copyright (C) 2026 CLIbrary contributors
+
+The code in this repository is licensed under the GNU Affero General Public License,
+version 3 only (AGPL-3.0-only); see LICENSE. The folder plugins/shaula-skill-router/
+(the Claude Code and Codex plugin and its two agent skills) is licensed under the Apache
+License, Version 2.0; see plugins/shaula-skill-router/LICENSE.
+
+Versions 0.2.1 and earlier were published under the MIT License.
+
+Third-party material
+
+This software downloads and uses, but does not include, the embedding model
+intfloat/multilingual-e5-base (MIT License).
+
+A published skill index lists agent skills written by third parties. For each skill it
+holds the name, the description, a link to the source repository, the commit that was
+checked and the licence the repository declares (`source.license` in each entry). It does
+not hold the skills' files. Every skill belongs to its author and stays under its own
+licence; the licences above cover this project's code and documentation, not the skills.
+
+Each tool under manifests/ states its own licence.

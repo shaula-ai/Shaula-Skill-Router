@@ -1,0 +1,103 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shaula-skill-router"
+version = "0.3.0"
+description = "Find the right agent skill for a task among the skills installed on this machine"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+keywords = ["ai", "agent", "skills", "agent-skills", "mcp", "search", "claude-code", "codex"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Nothing heavy by default: with the "mcp" extra alone the MCP server matches installed skills by
+# keyword. "onnx" adds what runs the compressed model, "local" the full one (about 2 GB with torch).
+dependencies = []
+
+[project.scripts]
+shaula-build-index = "shaula.router.build_index:main"
+shaula-search = "shaula.router.search:main"
+shaula-mcp = "shaula.router.mcp_server:main"
+shaula-add = "shaula.router.user_skills:main"
+shaula-scan = "shaula.router.safety:main"
+shaula-online = "shaula.router.online:main"
+shaula-get-index = "shaula.router.get_index:main"
+shaula-pack = "shaula.router.pack:main"
+shaula-refresh = "shaula.router.refresh:main"
+shaula-autoupdate = "shaula.router.autoupdate:main"
+
+[project.optional-dependencies]
+local = [
+    "faiss-cpu>=1.7.4",
+    "sentence-transformers>=2.7.0",
+    "numpy>=1.26",
+]
+onnx = [
+    "faiss-cpu>=1.7.4",
+    "numpy>=1.26",
+    "onnxruntime>=1.17",
+    "tokenizers>=0.15,<1",   # 1.0 replaced the padding and truncation calls onnx_model.py makes
+]
+mcp = [
+    "mcp>=1.2,<2",
+]
+online = [
+    "faiss-cpu>=1.7.4",
+    "sentence-transformers>=2.7.0",
+    "numpy>=1.26",
+    "mcp>=1.2,<2",
+    "uvicorn>=0.30",
+]
+online-onnx = [
+    "faiss-cpu>=1.7.4",
+    "numpy>=1.26",
+    "onnxruntime>=1.17",
+    "tokenizers>=0.15,<1",   # 1.0 replaced the padding and truncation calls onnx_model.py makes
+    "mcp>=1.2,<2",
+    "uvicorn>=0.30",
+]
+pack = [
+    "cryptography>=42",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+]
+
+[project.urls]
+Homepage = "https://github.com/shaula-ai/Shaula-Skill-Router"
+Repository = "https://github.com/shaula-ai/Shaula-Skill-Router"
+Issues = "https://github.com/shaula-ai/Shaula-Skill-Router/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["shaula.router*"]
+namespaces = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = false
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
