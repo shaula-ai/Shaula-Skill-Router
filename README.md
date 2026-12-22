@@ -51,8 +51,9 @@ codex plugin marketplace add shaula-ai/Shaula-Skill-Router
 codex plugin add shaula-skill-router@shaula
 ```
 
-Restart the agent, then ask as usual: "find me a skill for reviewing a contract", or "which skill
-did I install for overdue invoices?". `python -m shaula.router.installed` lists the skills it can
+Restart the agent, then name it in your request: "use shaula to find a skill for reviewing a
+contract". Without the name, an agent may go by its own list of skills and not search. It may ask
+you to allow the `shaula` tools first. `python -m shaula.router.installed` lists the skills it can
 see.
 
 The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: `search_skills`,
