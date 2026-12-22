@@ -27,7 +27,7 @@ If the agent started before `shaula-mcp` was on `PATH`, the server shows as fail
 then waits 15 minutes before it tries again, also after a restart.
 
 Without a model, installed skills are matched by keyword: a request has to share words with a
-skill's name or description, and up to three skills come back as one line each. With a model they
+skill's name or description, and up to five skills come back as one line each. With a model they
 are matched by meaning, across Chinese and English. The compressed model needs no PyTorch; it is a
 folder made once with `benchmark/make_onnx_model.py` and named in `SHAULA_ONNX_MODEL`. The
 repository's `README.md` says how to make it and what was measured.

@@ -15,7 +15,7 @@ Needs the optional dependency: pip install "shaula-skill-router[mcp]"
 """
 import argparse
 
-from . import telemetry
+from . import __version__, telemetry
 
 INSTRUCTIONS = (
     "Search for agent skills and CLI tools: first among the skills on this machine, then, when "
@@ -112,6 +112,8 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
 
     server = FastMCP("shaula", instructions=(INSTRUCTIONS if offer_online else INSTRUCTIONS_LOCAL)
                      + (SERVERS_NOTE if servers else ""), **settings)
+    # FastMCP takes no version and would report the mcp library's own as this server's.
+    server._mcp_server.version = __version__
 
     def served(kind, call, query=None, skill_id=None):
         if guard:

@@ -29,6 +29,7 @@ from .hosted import ONLINE_ID, Unreachable
 
 CLOSE = 0.86       # at or above: an installed skill answers the request, the online catalog is not asked
 RELATED = 0.84     # at or above: listed in full ahead of the online results; below, as one line
+KEYWORD_SHOWN = 5  # installed skills listed when words alone rank them and nothing online follows
 LOCAL_SHOWN = 3    # installed skills listed with online results, nearest first
 _CANDIDATES = 20   # installed skills whose closeness is measured
 WHERE = ("auto", "local", "online")
@@ -102,8 +103,10 @@ class LocalFirst:
         scored = [(self.local.closeness(row["id"], texts), row) for row in rows]
         scored.sort(key=lambda pair: -pair[0])
         best = scored[0][0] if scored else -1.0
-        shown = [_installed(row, score, self.close, self.related) for score, row in scored[:LOCAL_SHOWN]]
-        if self.online is None or where == "local":
+        alone = self.online is None or where == "local"
+        count = KEYWORD_SHOWN if alone and isinstance(self.local, KeywordLocal) else LOCAL_SHOWN
+        shown = [_installed(row, score, self.close, self.related) for score, row in scored[:count]]
+        if alone:
             return shown + ([{"notice": _NO_ONLINE}] if self.online is None and self.offered else [])
         if best >= self.close:
             return shown + [{"notice": _NOT_ASKED}]
@@ -157,10 +160,10 @@ class KeywordLocal:
     close one is, so every request also goes to the online catalog."""
 
     def __init__(self, skills):
-        from .lexical import LexicalIndex
+        from .lexical import KeywordIndex
 
         self._skills = list(skills)
-        self._index = LexicalIndex(self._skills) if self._skills else None
+        self._index = KeywordIndex(self._skills) if self._skills else None
 
     def _own_skills_only(self):
         if not self._skills:
@@ -168,10 +171,7 @@ class KeywordLocal:
         return True
 
     def search(self, query, *, alt=None, k=8, also=(), **_):
-        from .lexical import fuse_channels
-
-        views = [self._index.search(text, k) for text in dict.fromkeys([query, alt, *also]) if text and text.strip()]
-        return [{"id": row, **self.describe(row)} for row in fuse_channels([views])[:k]]
+        return [self.describe(row) for row in self._index.rank([query, alt, *also])[:k]]
 
     def closeness(self, row, texts):
         return -1.0

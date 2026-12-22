@@ -11,8 +11,9 @@ installed or run for you.
 
 How well it finds a skill depends on how the machine matches. With the search model a request is
 matched by meaning, across Chinese and English. Without it, the request has to share words with
-the skill's name or description. Requests in Chinese for a skill described only in English are the
-weakest case either way.
+the skill's name or description, or, when it is in Chinese alone, with the English for common
+Chinese task words. Requests in Chinese for a skill described only in English are the weakest case
+either way.
 
 ---
 
@@ -52,9 +53,19 @@ The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: 
 | `pip install "shaula-skill-router[mcp,local]"` | about 2 GB with torch | By meaning, with the full search model |
 
 By keyword: a request is matched on the words it shares with a skill's name and description. Up to
-three skills come back, each as one line, and `get_skill` gives the whole description. A request in
-Chinese finds a skill described in English only through the English phrasing the agent sends with
-it.
+five skills come back, each as one line, and `get_skill` gives the whole description. The agent is
+asked to send each request in Chinese and in English. When only Chinese arrives, a built-in list of
+about 400 task words stands in for the English.
+
+Measured with 200 skills installed, on requests written by a model from the skills' own
+descriptions, for skills that were not used to tune the ranking:
+
+| Request | Right skill first, 0.3.0 | 0.3.1 | In the first three, 0.3.0 | 0.3.1 |
+|---|---|---|---|---|
+| Names the task, Chinese and English | 72.9% | 95.2% | 95.2% | 96.3% |
+| Names the task, Chinese only | 56.8% | 77.5% | 64.4% | 85.5% |
+| Vague, rewritten by the agent | 61.8% | 74.1% | 79.3% | 85.0% |
+| Describes a problem, rewritten by the agent | 42.4% | 64.4% | 64.6% | 76.3% |
 
 By meaning: the three installed skills nearest the request come back. One that is near enough is
 given in full, marked `match: close` or `related`; the others are one line each, marked `nearest`,

@@ -250,6 +250,38 @@ def test_without_the_model_installed_skills_are_matched_by_keyword_and_every_req
     assert LocalFirst(KeywordLocal([]), online).local is None
 
 
+def test_keywords_find_a_skill_described_in_english_from_a_chinese_request():
+    from shaula.router.local_first import KEYWORD_SHOWN, KeywordLocal
+    from shaula.router.zh_terms import english
+
+    skills = [{"name": n, "description": d} for n, d in [
+        ("security-test-check", "對專案程式碼執行安全性測試與檢查,包含漏洞掃描"),
+        ("unit-test-check", "對專案程式碼執行單元測試檢查,補寫缺漏的測試"),
+        ("integration-test-check", "對專案執行整合測試檢查,驗證模組之間的互動"),
+        ("contract-review", "Lightweight NDA and vendor contract review"),
+        ("invoice-chase", "Drafts reminder emails for overdue invoices"),
+        ("pptx", "Create slide decks and presentations"),
+        ("pdf", "Fill in, merge and split PDF files")]]
+    layers = LocalFirst(KeywordLocal(skills), offered=False)
+    first = lambda *texts: layers.search(texts[0], alt=(texts[1:] or [None])[0])[0]["name"]
+    # the Chinese wording must not outvote the English one
+    assert first("幫我檢查合約", "review a contract") == "contract-review"
+    # with no English wording the word list stands in, in either script
+    assert first("追討逾期帳款") == first("追讨逾期账款") == "invoice-chase"
+    assert first("做簡報") == first("制作幻灯片") == "pptx"
+    assert first("filling PDFs") == "pdf"          # by stem
+    assert first("單元測試") == "unit-test-check"    # Chinese descriptions are still matched
+    assert layers.search("謝謝") == [] and english("謝謝") == ""
+    assert len(layers.search("檢查專案 review contract invoice slide pdf")) == KEYWORD_SHOWN
+
+
+def test_the_server_reports_its_own_version():
+    from shaula.router import __version__
+    from shaula.router.mcp_server import build
+
+    assert build(LocalFirst(None, Online()))._mcp_server.version == __version__
+
+
 def test_the_server_and_the_online_client_import_without_the_model_libraries():
     import subprocess
     import sys
