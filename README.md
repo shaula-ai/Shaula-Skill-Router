@@ -4,6 +4,8 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 
+English | [繁體中文](README.zh-TW.md)
+
 Finds the agent skill that fits a task, asked in Chinese or English, among the skills already
 installed on your machine for Claude Code and Codex. The search runs on your machine: only each
 skill's name and description are read, nothing about them is sent anywhere, and nothing is
@@ -14,6 +16,18 @@ matched by meaning, across Chinese and English. Without it, the request has to s
 the skill's name or description, or, when it is in Chinese alone, with the English for common
 Chinese task words. Requests in Chinese for a skill described only in English are the weakest case
 either way.
+
+## When it helps
+
+- You have dozens or hundreds of skills installed and the agent often misses the right one.
+- You remember what a skill does but not its name.
+- Your skills are described in English and you ask in Chinese.
+- You use both Claude Code and Codex, and want to know which skill is installed where.
+- The agent never finds a skill you wrote: add the words you use for it with `shaula-add`.
+- You want to scan someone's skill before you install it (`shaula-scan`).
+
+You do not need it with only a handful of skills, or when you already know which skill to call.
+This version finds what is installed on your machine; it does not look for skills you do not have.
 
 ---
 
@@ -36,6 +50,10 @@ Then add the plugin:
 codex plugin marketplace add shaula-ai/Shaula-Skill-Router
 codex plugin add shaula-skill-router@shaula
 ```
+
+Restart the agent, then ask as usual: "find me a skill for reviewing a contract", or "which skill
+did I install for overdue invoices?". `python -m shaula.router.installed` lists the skills it can
+see.
 
 The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: `search_skills`,
 `get_skill` and `list_variants`. It reads the skills in `~/.claude/skills`, `~/.codex/skills` and
