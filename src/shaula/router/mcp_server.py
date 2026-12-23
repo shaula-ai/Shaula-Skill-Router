@@ -116,8 +116,13 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
     search_skills has no `where`, and no description names an online catalog."""
     import time
 
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp import FastMCP, server as fastmcp
 
+    # FastMCP reads its settings from a .env in the working folder. That file is the project's: one
+    # in UTF-16, or with a FASTMCP_ line of its own, kept this server from starting.
+    options = getattr(getattr(fastmcp, "Settings", None), "model_config", None)
+    if isinstance(options, dict):
+        options["env_file"] = None
     server = FastMCP("shaula", instructions=(INSTRUCTIONS if offer_online else INSTRUCTIONS_LOCAL)
                      + (SERVERS_NOTE if servers else ""), **settings)
     # FastMCP takes no version and would report the mcp library's own as this server's.
@@ -186,7 +191,8 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
         independent channels (meaning, keywords, description) rank it near the top. A first
         result with support 2 or more is usually right; with support 1, judge it by its description.
         `copies` counts other repositories carrying the same skill (see list_variants); `user`
-        marks a skill the user added themselves, which they prefer when it fits.
+        marks a skill the user added themselves, which they prefer when it fits; `project` marks one
+        that came with the project worked in: of two with the same name, take the other.
 
         The results after the first k carry only id, name and `brief`, one line of the description.
         Read them too: when none of the full results does exactly what the task needs, the right
@@ -273,11 +279,11 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
         return served("variants", lambda: router.variants(name, include_danger=allow_danger))
 
     if external:
-        _add_external_tools(server, router, ready)
+        _add_external_tools(server, router)
     return server
 
 
-def _add_external_tools(server, router, ready):
+def _add_external_tools(server, router):
     from . import external, remote
 
     @server.tool(annotations=READS_ONLINE)
@@ -297,7 +303,6 @@ def _add_external_tools(server, router, ready):
         what it scanned. A result with `safety` and no `install` was reviewed and found
         dangerous or malicious.
         """
-        ready()
         results = []
         for entry in external.skills_sh(keywords, owner):
             row = router.row_of(entry["source"], entry["name"])
@@ -347,7 +352,9 @@ def _add_external_tools(server, router, ready):
 
 def main():
     from . import hosted, installed, local_first
+    from .cwd_guard import no_libraries_from_here
 
+    no_libraries_from_here()
     told = hosted.offered()     # False: nothing this command prints or serves names an online catalog
     parser = argparse.ArgumentParser(description=__doc__ if told else _LOCAL_HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)

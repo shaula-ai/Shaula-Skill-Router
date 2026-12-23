@@ -126,14 +126,14 @@ def test_a_file_the_system_will_not_open_is_a_finding_not_a_crash(tmp_path, monk
 
     (tmp_path / "SKILL.md").write_text("---\nname: x\ndescription: y\n---\nRead the notes.\n", encoding="utf8")
     (tmp_path / "payload.py").write_text("print('hi')\n", encoding="utf8")
-    read = Path.read_bytes
+    read = Path.open
 
-    def blocked(self):
+    def blocked(self, *args, **more):
         if self.name == "payload.py":
             raise OSError(22, "Invalid argument")
-        return read(self)
+        return read(self, *args, **more)
 
-    monkeypatch.setattr(Path, "read_bytes", blocked)
+    monkeypatch.setattr(Path, "open", blocked)
     result = scan(tmp_path)
     assert result["level"] == "caution" and result["files_read"] == 1
     assert [(f["rule"], f["file"]) for f in result["findings"]] == [("unreadable-file", "payload.py")]

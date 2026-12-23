@@ -22,9 +22,12 @@ The package makes no external API calls. Path B of the router returns
 empty params; the caller decides how to fill them.
 """
 
+import os
+import threading
+
 from shaula.router import validator
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 
 
 def __getattr__(name):
@@ -67,7 +70,7 @@ def route(query: str):
     return _default_router.route(query)
 
 
-_installed = None
+_installed, _installing = None, threading.Lock()
 
 
 def find_skills(request: str, *wordings: str, k: int = 5) -> list[dict]:
@@ -76,18 +79,25 @@ def find_skills(request: str, *wordings: str, k: int = 5) -> list[dict]:
 
     request and wordings say the same task in different words. Give it in Chinese and in English
     (most skills are described in English), and add the person's own words when a model rewrote
-    them. The skills are read once, at the first call. Nothing is sent anywhere.
+    them. Without a search model the list is empty when no skill shares a word with the request;
+    with one it holds the nearest skills, whether or not one fits. Skills added with shaula-add count when their SKILL.md is on this machine; an
+    index does not. The skills are read once, at the first call. Nothing is sent anywhere.
     """
     global _installed
-    if _installed is None:
-        from shaula.router import installed, local_first
-        layer = local_first.local_layer(own_skills=installed.find())
-        layer._own_skills_only()     # raises when there is nothing to search
-        _installed = layer
-    if not request.strip():
+    with _installing:                # several threads may ask first; the model is loaded once
+        if _installed is None:
+            from shaula.router import installed, local_first, user_skills
+            skills = [skill for skill in user_skills.together(user_skills.load(), installed.find())
+                      if os.path.isfile(user_skills.here(skill) or "")]
+            if not skills:
+                raise RuntimeError("No skills were found on this machine.")
+            nowhere = __file__       # a file holds no index and no added skills: only `skills` are searched
+            _installed = local_first.local_layer(nowhere, nowhere, skills)
+    texts = [text for text in (request, *wordings) if text and text.strip()]
+    if not texts or k < 1:
         return []
-    alt, also = (wordings[0], wordings[1:]) if wordings else (None, ())
-    found = _installed.search(request, alt=alt, also=also, k=k, details=True)     # details: rows carry their id
+    found = _installed.search(texts[0], alt=texts[1] if len(texts) > 1 else None, also=tuple(texts[2:]), k=min(k, 200),
+                              details=True)     # details: rows carry their id
     return [_installed.describe(row["id"]) for row in found]
 
 

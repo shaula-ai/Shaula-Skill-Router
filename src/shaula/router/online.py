@@ -650,12 +650,13 @@ def main():
     import uvicorn
 
     from . import mcp_server
-    index = Path(args.index_dir) if args.index_dir else None
-    router = SkillRouter(index_dir=index, user_dir=Path(args.data_dir) / "no-user-skills")
-    problem, servers = mcp_server.preload(router), None
+    from .cwd_guard import elsewhere
+    index, nobody = Path(args.index_dir).resolve() if args.index_dir else None, Path(args.data_dir).resolve() / "no-user-skills"
+    router = SkillRouter(index_dir=index, user_dir=nobody)
+    with elsewhere():
+        problem, servers = mcp_server.preload(router), None
     if args.mcp_index and not problem:   # one copy of the model serves both indexes
-        servers = SkillRouter(index_dir=Path(args.mcp_index), user_dir=Path(args.data_dir) / "no-user-skills",
-                              shared_model=router._model)
+        servers = SkillRouter(index_dir=Path(args.mcp_index).resolve(), user_dir=nobody, shared_model=router._model)
         failed = mcp_server.preload(servers)
         if failed:
             print(f"Not serving MCP servers: {failed}", file=sys.stderr)
@@ -663,7 +664,10 @@ def main():
     sent = None
     if args.accept_submissions:
         from . import refresh, submissions
-        refresh._SCANNER = args.scanner or None
+        try:
+            refresh._SCANNER = refresh.usable_scanner(args.scanner) if args.scanner else None
+        except ValueError as exc:
+            sys.exit(str(exc))
         sent = submissions.Submissions(args.data_dir)
     uvicorn.run(build_app(router, store, problem, args.allowed_host, args.open_signup,
                           args.signups_per_hour, args.terms_url, sent, servers),

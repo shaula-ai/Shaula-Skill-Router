@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shaula-skill-router"
-version = "0.3.3"
+version = "0.3.4"
 description = "Find the right agent skill for a task among the skills installed on this machine"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -25,16 +25,17 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-shaula-build-index = "shaula.router.build_index:main"
+shaula-build-index = "shaula.router.commands:build_index"
 shaula-search = "shaula.router.search:main"
 shaula-mcp = "shaula.router.mcp_server:main"
 shaula-add = "shaula.router.user_skills:main"
 shaula-scan = "shaula.router.safety:main"
-shaula-online = "shaula.router.online:main"
+shaula-installed = "shaula.router.installed:main"
+shaula-online = "shaula.router.commands:online"
 shaula-get-index = "shaula.router.get_index:main"
 shaula-pack = "shaula.router.pack:main"
-shaula-refresh = "shaula.router.refresh:main"
-shaula-autoupdate = "shaula.router.autoupdate:main"
+shaula-refresh = "shaula.router.commands:refresh"
+shaula-autoupdate = "shaula.router.commands:autoupdate"
 
 [project.optional-dependencies]
 local = [

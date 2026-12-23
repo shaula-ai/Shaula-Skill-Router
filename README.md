@@ -52,7 +52,12 @@ codex plugin add shaula-skill-router@shaula
 ```
 
 Restart the agent, then ask for a skill: "find me a skill for reviewing a contract". It may ask you
-to allow the `shaula` tools first. `python -m shaula.router.installed` lists the skills it can see.
+to allow the `shaula` tools first. `shaula-installed` lists the skills it can see.
+
+To update later, run `pip install --upgrade shaula-skill-router`, then for Claude Code
+`claude plugin marketplace update shaula` and `claude plugin update shaula-skill-router@shaula`, for
+Codex `codex plugin marketplace upgrade shaula` and the `codex plugin add` line again, and restart
+the agent.
 
 Given a task and no word about skills, an agent often starts on it without searching. To have it look
 first, add this to `AGENTS.md` (Codex) or `CLAUDE.md` (Claude Code), in the project or in your home
@@ -67,7 +72,10 @@ The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: 
 `get_skill` and `list_variants`. It reads the skills in `~/.claude/skills`, `~/.codex/skills` and
 `~/.agents/skills`, the plugins installed for Claude Code and for Codex, the `.claude/skills`,
 `.agents/skills` and `.codex/skills` folders of the project you work in, and every folder named in
-`SHAULA_SKILL_DIRS` (separated like `PATH`). The plugin's
+`SHAULA_SKILL_DIRS` (separated like `PATH`; a relative path is a folder of the project). A skill that
+came with the project is marked `project: true`. At most 500 of them are taken, and one that has the name and description of a skill
+of yours is listed beside it, not in its place: read it before you use it when someone else made the
+project. The plugin's
 [README](plugins/shaula-skill-router/README.md) covers Claude Desktop and Cursor.
 
 ### How installed skills are matched
@@ -109,7 +117,9 @@ In the first five, by keyword and by meaning (0.3.2): 95.9% and 97.9%, 87.2% and
 
 Installing the package does not change a model: your program has to call it. `find_skills` gives the
 installed skills that fit a request, each with its name, full description and the path of its
-`SKILL.md`. It needs no search model and no server. With a model run by [Ollama](https://ollama.com):
+`SKILL.md`. It needs no search model and no server; without a search model the list is empty when no
+skill shares a word with the request, and with one it holds the nearest skills even when none fits.
+With a model run by [Ollama](https://ollama.com):
 
 ```python
 import json
@@ -136,12 +146,15 @@ task = json.loads(ask(
 
 # 2. Python searches the installed skills, with the user's own words as well.
 found = find_skills(task["chinese"], task["english"], request, k=10)
+if not found:
+    raise SystemExit("No installed skill fits this request.")
 
 # 3. The model picks from the few that came back.
 listed = "\n".join(f"- {skill['name']}: {skill['description']}" for skill in found)
 name = ask(f"These skills on the user's computer may fit the user's request:\n{listed}\n\nChoose the one that "
            "fits best. Reply with only the skill's name, exactly as written, and nothing else.").strip()
-skill = next((skill for skill in found if skill["name"] == name), found[0])
+# Of two with the same name, the one that did not come with the project worked in.
+skill = next((skill for skill in sorted(found, key=lambda skill: skill.get("project", False)) if skill["name"] == name), found[0])
 print(skill["name"], skill["source"]["path"])
 instructions = Path(skill["source"]["path"]).read_text(encoding="utf8")   # read it before you follow it
 ```
@@ -191,7 +204,7 @@ pip install "shaula-skill-router[local]"
 needs it; searching one needs it or the compressed model above. `shaula-mcp` with only `[mcp]`
 matches installed skills by keyword and does not read an index.
 
-Search works on your own skills alone: add each with `shaula-add PATH/TO/SKILL.md` (it is
+Search works on your own skills alone: add each with `shaula-add PATH/TO/SKILL-FOLDER` (it is
 rule-scanned first, see below) and search with no index installed. To search other people's
 skills as well, install an index. Install a packed one with
 `shaula-get-index SOURCE --sha256 HEX` (SOURCE is the archive or its https URL); it
@@ -218,9 +231,9 @@ about 1.1 GB) from Hugging Face.
 Use `shaula-search "create chapters from a timestamped transcript"` to inspect candidate
 skills without routing or executing one. It searches the installed skills, the ones added
 with `shaula-add`, and the index when there is one (`--index-dir PATH` when it is not in
-`~/.shaula/indices`). Without a search model it matches by keyword, and `--method` has no
-effect. Omit the query to keep the indexes warm for further searches. Use `-k 10` to see
-more candidates.
+`~/.shaula/indices`). Without a search model it matches the skills on this machine by keyword,
+leaves the index out, and `--method` has no effect on them. Omit the query to keep the indexes warm
+for further searches. Use `-k 10` to see more candidates.
 
 - `--method dense`: the existing multilingual E5 retrieval and scoring.
 - `--method reranked`: keep the hybrid discovery candidate rows, then score each
@@ -233,8 +246,10 @@ more candidates.
   query words to break close matches. Like `reranked`, it does not replace
   `hybrid` or change `route()`.
 - `--method lexical`: BM25 search over names, original descriptions and trigger
-  phrases. Only needs `cli_meta.json` and Python SQLite with FTS5; no embedding
-  model is loaded, so it answers in a few seconds even on a 200,000-skill index.
+  phrases. No embedding model is loaded, so it answers in a few seconds even on a
+  200,000-skill index; it needs `numpy` and `faiss`, which the `onnx` and `local` extras bring.
+  When there is an index it searches the index's own skills only; without one, the
+  installed and added skills. Without a search model, name the index with `--index-dir`.
 - `--method hybrid` (discovery default): retrieve at least 50 candidates per
   channel, combine their ranks, then return the requested number of results.
   Channels are trigger meaning, keywords and, when description vectors were
@@ -274,8 +289,8 @@ skills whose description is under 80 characters, too little to match, go to
   (`~/.shaula/user-skills`). SOURCE is a `SKILL.md` file or folder, an https URL of
   one, or a `raw_url` printed by `--variants`. User skills are searched with the
   index, survive rebuilds, and are marked `"user": true` in results.
-  `shaula-add --list` and `shaula-add --remove NAME` manage the list. They are
-  matched by meaning, so `--method lexical` does not find them.
+  `shaula-add --list` and `shaula-add --remove NAME` manage the list. Next to an
+  index they are matched by meaning, so `--method lexical` does not find them there.
   `shaula-add NAME --trigger PHRASE` appends phrases to a skill already added, and
   `shaula-add --missing` lists the added skills that have none yet.
 
@@ -364,15 +379,22 @@ data to its maker unless `DISABLE_TELEMETRY=1` is set.
 `shaula-scan PATH` runs the public rule scan on a skill folder or a SKILL.md
 before you install it. It looks for the patterns published attacks used
 (installers fetched and run, reverse shells, credentials read and sent away,
-hidden instructions, persistence). A clean scan is not proof of safety; read a
-skill before you let an agent follow it.
+hidden instructions, persistence). Give the folder: of a SKILL.md alone, only that
+file is read. Files it did not read are listed under `not read`. A clean scan is not proof of safety; read a skill before you let an agent
+follow it.
 
 `shaula-scan owner/repo --skill NAME` does the same for a skill that is not in the
 index: it fetches the skill's folder from GitHub at one commit through git (hooks
-off, no symlinks, nothing run), scans it, deletes it, and prints an install command
-pinned to the commit it read. When several folders of a repository declare the same
-skill name, all of them are scanned. `shaula-add` runs the scan on whatever it
-reads and refuses a skill with a critical finding unless `--force` is given.
+off, nothing run), scans it in memory without writing its files to your disk, and prints
+an install command pinned to the commit it read. Links are followed inside that commit
+only. When several folders of a repository declare the same skill name, up to five
+different ones are scanned and the others are named in the result. This needs git 2.29
+or newer. `shaula-add` runs the scan on whatever it
+reads and refuses a skill with a critical finding unless `--force` is given. The
+`unreviewed` label it stores is dropped once the files it read change (`.git` and
+`.pyc` files do not count), a `caution` label stays; add the skill again by its folder
+to have all of it scanned. Added by its SKILL.md alone, only that file is read. `--force` is also needed to put a skill in the place of
+another one of the same name.
 
 ### Skills outside the index
 
@@ -453,6 +475,15 @@ shaula-build-index --manifest-dir ./manifests
 from shaula import router
 
 result = router.route("幫我查上週銷售總額")
+
+# {
+#   "action": "route",
+#   "cli": "sql-runner",
+#   "params": {"query": "SELECT SUM(amount) FROM orders WHERE ...", "output_format": "json"},
+#   "confidence": 0.94,
+#   "source": "A",
+#   "latency_ms": 36
+# }
 ```
 
 When example similarity is high (≥0.85, "Path A"), the router reuses the
@@ -475,15 +506,6 @@ if not r.ok:
 
 # Or validate every manifest in a tree:
 results = validator.validate_dir("manifests/")
-
-# {
-#   "action": "route",
-#   "cli": "sql-runner",
-#   "params": {"query": "SELECT SUM(amount) FROM orders WHERE ...", "output_format": "json"},
-#   "confidence": 0.94,
-#   "source": "A",
-#   "latency_ms": 36
-# }
 ```
 
 ---

@@ -1,6 +1,6 @@
 {
   "name": "shaula",
-  "description": "Shaula Skill Router: search a local index of agent skills from Claude Code.",
+  "description": "Shaula Skill Router: find the right agent skill among the ones installed on your machine.",
   "owner": {
     "name": "shaula-ai",
     "url": "https://github.com/shaula-ai"
@@ -9,7 +9,7 @@
     {
       "name": "shaula-skill-router",
       "source": "./plugins/shaula-skill-router",
-      "description": "Find the right agent skill for a task by searching a local index of thousands of skills, in Chinese or English."
+      "description": "Find the right agent skill for a task, in Chinese or English, among the skills already installed on this machine."
     }
   ]
 }

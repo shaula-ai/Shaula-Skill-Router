@@ -203,7 +203,7 @@ def test_vectors_of_own_skills_are_encoded_once_and_dropped_when_the_skill_goes(
     assert calls == [["a: one", "phrase", "b: two"], ["c: three"]]
     assert first[0].shape == (2, 2) and np.array_equal(first[1], again[0])
     with np.load(next(tmp_path.glob("own-*.npz"))) as saved:
-        assert len(saved.files) == 2                                               # a's vectors are gone
+        assert len(saved.files) == 3                                               # a's stay for the next search
 
 
 def test_installed_skills_are_searched_without_an_index_and_their_names_are_not_reported(tmp_path):

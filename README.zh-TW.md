@@ -55,10 +55,14 @@ codex plugin add shaula-skill-router@shaula
 
 **第 3 步：重新啟動 Claude Code 或 Codex**
 
+以後要更新，先執行 `pip install --upgrade shaula-skill-router`，再更新外掛：Claude Code 執行
+`claude plugin marketplace update shaula` 和 `claude plugin update shaula-skill-router@shaula`；Codex 執行
+`codex plugin marketplace upgrade shaula`，再執行一次上面的 `codex plugin add`。最後重新啟動。
+
 想確認它讀得到你的 skill，可以執行下面這行，它會列出找到的每一個：
 
 ```bash
-python -m shaula.router.installed
+shaula-installed
 ```
 
 Claude Desktop、Cursor 和其他 MCP 用戶端的設定方式，見[外掛說明](plugins/shaula-skill-router/README.md)。
@@ -110,21 +114,29 @@ shaula-add --list
 shaula-add --remove 名稱
 ```
 
-這些說法只存在你的電腦上，重新啟動 AI 助手後生效。加入時會先掃描，發現嚴重問題就不會加入。
+這些說法只存在你的電腦上，重新啟動 AI 助手後生效。加入時會先掃描，發現嚴重問題就不會加入。skill 的檔案之後有改動，
+`unreviewed` 標籤就會失效（`caution` 標籤會留著）；用資料夾路徑重新加入一次，就會重新掃描整個資料夾；只給 SKILL.md 的路徑時，只會掃描那一個檔案。已經加過的 skill 要補說法，寫名稱即可，但不會重新掃描：
+`shaula-add 名稱 --trigger "..."`。
 
 ### 安裝別人的 skill 之前先掃描
 
 ```bash
-shaula-scan 資料夾或SKILL.md的路徑
+shaula-scan skill資料夾
 shaula-scan 作者/倉庫 --skill 名稱
 ```
 
-第二行會從 GitHub 取得該 skill 來掃描，不會執行它。掃描沒發現問題不代表一定安全，安裝前還是要自己看過內容。
+請給整個資料夾；只給 SKILL.md 的話，只會讀那一個檔案。第二行會從 GitHub 取得該 skill 來掃描，不會執行它，
+需要 git 2.29 以上。沒有讀到的檔案會列在 `not read`。掃描沒發現問題不代表一定安全，
+安裝前還是要自己看過內容。
+
+別人給的專案裡也可能附有 skill。它們會一起被搜尋到，結果裡標示 `project: true`，不會取代你自己同名的 skill；
+專案不是你自己的時候，使用前請先看過內容。
 
 ## 用 Python 搭配自己電腦上的模型
 
 只安裝套件，模型不會自己變厲害，要由你的程式去呼叫它。`find_skills` 會回傳符合需求的已安裝 skill，包含名稱、
-完整說明和 `SKILL.md` 的位置，不需要另外的搜尋模型，也不用啟動伺服器。下面是搭配 [Ollama](https://ollama.com) 的例子：
+完整說明和 `SKILL.md` 的位置，不需要另外的搜尋模型，也不用啟動伺服器。沒裝搜尋模型時，沒有相同字詞就回傳空的
+清單；裝了搜尋模型時，一定會回傳最接近的幾個，即使都不適合。下面是搭配 [Ollama](https://ollama.com) 的例子：
 
 ```python
 import json
@@ -151,12 +163,15 @@ task = json.loads(ask(
 
 # 2. Python 用這兩句加上使用者原本的話，搜尋已安裝的 skill。
 found = find_skills(task["chinese"], task["english"], request, k=10)
+if not found:
+    raise SystemExit("已安裝的 skill 裡沒有符合這個需求的。")
 
 # 3. 模型從找到的幾個裡面挑一個。
 listed = "\n".join(f"- {skill['name']}: {skill['description']}" for skill in found)
 name = ask(f"These skills on the user's computer may fit the user's request:\n{listed}\n\nChoose the one that "
            "fits best. Reply with only the skill's name, exactly as written, and nothing else.").strip()
-skill = next((skill for skill in found if skill["name"] == name), found[0])
+# 名稱相同時，優先用自己的，不用專案附帶的
+skill = next((skill for skill in sorted(found, key=lambda skill: skill.get("project", False)) if skill["name"] == name), found[0])
 print(skill["name"], skill["source"]["path"])
 instructions = Path(skill["source"]["path"]).read_text(encoding="utf8")   # 照做之前先看過內容
 ```
@@ -206,7 +221,7 @@ instructions = Path(skill["source"]["path"]).read_text(encoding="utf8")   # 照�
 
 **有些 skill 找不到**
 它會讀 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`、兩邊已安裝的外掛，以及目前專案裡的 skill
-資料夾。放在別處的，把資料夾路徑設到環境變數 `SHAULA_SKILL_DIRS`。沒有寫說明（description）的 skill 不會列出來。
+資料夾。放在別處的，把資料夾的完整路徑設到環境變數 `SHAULA_SKILL_DIRS`（相對路徑會當成專案裡的資料夾）。沒有寫說明（description）的 skill 不會列出來。
 
 **會不會上傳我的資料？**
 不會。它只讀每個 skill 的名稱和說明，搜尋在你的電腦上進行，這一版也不會回傳使用資料。只有這些情況會連到外面：

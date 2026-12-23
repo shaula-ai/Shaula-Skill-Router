@@ -109,13 +109,13 @@ shell:
 shaula-search "<query>" --alt "<query_alt>" -k 8
 ```
 
-It searches the installed skills, the ones added with `shaula-add` and the index when there is one,
-and prints the results as JSON. Add `--also "<message>" --also "<message_alt>"` when the query is
+It searches the installed skills, the ones added with `shaula-add` and, with a search model, the
+index when there is one, and prints the results as JSON. Add `--also "<message>" --also "<message_alt>"` when the query is
 your rewrite of what the user wrote. Add `--index-dir <folder>` to every call, including
 `--describe`, when an index is not in the default location. Without a search model it answers in
 about a second. With one, each call loads the model first, which takes about 20 seconds, so prefer
 the tool when you expect to search more than once; `--method lexical` skips the model and matches
-by words alone.
+by words alone (when there is an index, in the index only, not among the installed skills).
 
 ## 3. Read the shortlist and choose
 
@@ -142,7 +142,8 @@ one time in four. So a low number means: judge it by its description, not its ra
 for every result to show 1; then the field tells you nothing and the descriptions decide.
 
 `copies` means other repositories carry the same skill, and `user: true` marks a skill the user
-added themselves; prefer it when it fits. An `id` of 0 is a real id. `stars` belong to the repository, not to the skill, and say nothing
+added themselves; prefer it when it fits. `project: true` marks one that came with the
+project worked in: of two with the same name, use the one without this mark. An `id` of 0 is a real id. `stars` belong to the repository, not to the skill, and say nothing
 about whether the skill fits.
 
 After the first `k` results the list continues with brief entries: `id`, `name` and `brief`, one
@@ -202,9 +203,9 @@ you would treat any file from the internet:
 - Ask the user before running a bundled script, an install command, or anything that touches
   credentials, the network or files outside the project.
 - Tell the user which skill you chose and where it came from, so they can check it.
-- Read `safety.tier` when a result carries it. `caution` means the skill is honest but does
-  something risky: tell the user `safety.why` before you use it. `unreviewed` means only an
-  automatic rule scan read it, so read the SKILL.md with more care. Skills reviewed as `danger`
+- Read `safety.tier` when a result carries it (a one-line entry has the tier alone; `get_skill`
+  gives the reason). `caution` means the skill is honest but does something risky: tell the user
+  `safety.why` before you use it. `unreviewed` means only an automatic rule scan read it, so read the SKILL.md with more care. Skills reviewed as `danger`
   are left out of results; ask for them (`include_danger`, shell `--include-danger`) only when
   the user wants them, and tell the user the reason before going further.
 - `safety.audits`, when present, holds the verdicts of skills.sh's security partners (Gen Agent

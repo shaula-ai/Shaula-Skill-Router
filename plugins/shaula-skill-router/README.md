@@ -56,6 +56,20 @@ codex plugin marketplace add shaula-ai/Shaula-Skill-Router
 codex plugin add shaula-skill-router@shaula
 ```
 
+## Update
+
+Run `pip install --upgrade shaula-skill-router`, then update the plugin and restart the agent:
+
+```bash
+claude plugin marketplace update shaula
+claude plugin update shaula-skill-router@shaula
+```
+
+```bash
+codex plugin marketplace upgrade shaula
+codex plugin add shaula-skill-router@shaula
+```
+
 ## Have the agent look for a skill before every task
 
 Asked to find a skill, the agent searches. Given a task and no word about skills, it often starts

@@ -10,6 +10,12 @@ from typing import Any
 
 
 REQUIRED_FIELDS = {"name", "description", "intent_triggers", "input_schema"}
+INDEX_FILES = {"cli_meta.json", "trigger_meta.json", "example_meta.json", "model_info.json"}
+
+
+def manifest_files(directory: str | Path) -> list[Path]:
+    """Every manifest under a directory: any .json file that is not part of an index."""
+    return [path for path in sorted(Path(directory).rglob("*.json")) if path.name not in INDEX_FILES]
 
 
 class ManifestError(ValueError):
@@ -25,6 +31,8 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
     with open(p, encoding="utf-8") as f:
         data = json.load(f)
 
+    if not isinstance(data, dict):
+        raise ManifestError(f"{p.name} is not a manifest: it holds no JSON object")
     missing = REQUIRED_FIELDS - set(data.keys())
     if missing:
         raise ManifestError(f"Manifest {p.name} missing required fields: {missing}")
@@ -50,10 +58,10 @@ def load_manifests_from_dir(manifest_dir: str | Path) -> list[dict[str, Any]]:
     manifests = []
     errors = []
 
-    for manifest_file in sorted(root.rglob("manifest.json")):
+    for manifest_file in manifest_files(root):
         try:
             manifests.append(load_manifest(manifest_file))
-        except (ManifestError, json.JSONDecodeError) as e:
+        except (ValueError, OSError) as e:      # not a manifest, not JSON, or not UTF-8
             errors.append(f"{manifest_file}: {e}")
 
     if errors:

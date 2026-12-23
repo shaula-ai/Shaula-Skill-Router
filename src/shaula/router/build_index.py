@@ -15,8 +15,8 @@ are searchable as keywords, but they are left out of trigger_index: one generic
 fragment among hundreds of thousands otherwise outranks hand-written evidence.
 
 Usage:
-    python -m shaula.router.build_index --manifest-dir ./manifests
-    python -m shaula.router.build_index --manifest-dir ./manifests --output-dir ./indices
+    shaula-build-index --manifest-dir ./manifests
+    shaula-build-index --manifest-dir ./manifests --output-dir ./indices
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING
 
 import faiss
 import numpy as np
+
+from .manifest import manifest_files
 
 if TYPE_CHECKING:   # imported in main(): the router borrows _encode_passages with the compressed model, without it
     from sentence_transformers import SentenceTransformer
@@ -46,17 +48,17 @@ def load_manifests(manifest_dir: Path) -> list[dict]:
     manifests = []
     skipped = 0
 
-    for manifest_file in sorted(manifest_dir.rglob("manifest.json")):
+    for manifest_file in manifest_files(manifest_dir):
         try:
             with open(manifest_file, encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:      # not JSON, or not UTF-8
             print(f"  SKIP (read error): {manifest_file} — {e}", file=sys.stderr)
             skipped += 1
             continue
 
-        if not data.get("intent_triggers"):
-            print(f"  SKIP (no intent_triggers): {manifest_file.parent.name}", file=sys.stderr)
+        if not isinstance(data, dict) or not data.get("intent_triggers"):
+            print(f"  SKIP (no intent_triggers): {manifest_file}", file=sys.stderr)
             skipped += 1
             continue
 
@@ -192,9 +194,8 @@ def main(argv: list[str] | None = None) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python -m shaula.router.build_index --manifest-dir ./manifests
-  python -m shaula.router.build_index --manifest-dir ./manifests --output-dir ./my_indices
   shaula-build-index --manifest-dir ./manifests
+  shaula-build-index --manifest-dir ./manifests --output-dir ./my_indices
         """,
     )
     parser.add_argument(
@@ -234,9 +235,9 @@ Examples:
 
     print(f"Loading model: {args.model}")
     t0 = time.perf_counter()
-    from sentence_transformers import SentenceTransformer
+    from .router import full_model_for_command
 
-    model = SentenceTransformer(args.model)
+    model = full_model_for_command(args.model)
     print(f"  Done ({time.perf_counter() - t0:.1f}s)\n")
 
     cli_idx, cli_meta, trig_idx, trig_meta, ex_idx, ex_meta, dim = build_indices(

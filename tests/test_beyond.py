@@ -48,15 +48,16 @@ def test_a_source_is_a_repository_with_an_optional_ref_and_folder():
 
 
 def test_one_skill_is_fetched_without_the_rest_of_the_repository(repository):
-    dest = repository / "dest"
-    dest.mkdir()
-    got = remote.fetch("owner/notes", dest, skill="beta")       # named in its front matter, not by its folder
-    assert got["paths"] == ["skills/beta-folder/SKILL.md"] and len(got["commit"]) == 40 and not got["partial"]
-    assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()) == ["skills/beta-folder/SKILL.md"]
+    commit = remote.Commit("owner/notes", repository / "dest").list()
+    assert remote.choose(commit, "beta")[:2] == (["skills/beta-folder/SKILL.md"], [])      # named in its front matter, not by its folder
+    assert len(commit.id) == 40 and not [p for p in (repository / "dest").rglob("*") if p.suffix in (".md", ".sh")]
+    files = commit.files("skills/beta-folder")
+    commit.get(place for _, place, _ in files)
+    assert [name for name, _, _ in files] == ["SKILL.md"] and commit.oid("skills/alpha/run.sh") not in commit._have
     with pytest.raises(ValueError, match="More than one skill matches.*alpha, beta-folder"):
-        remote.fetch("owner/notes", repository / "dest", folder=None)
-    with pytest.raises(ValueError, match="Not a repository"):
-        remote.fetch("owner/notes", dest, ref="--upload-pack=x")
+        remote.check("owner/notes")
+    with pytest.raises(ValueError, match="Not a branch"):
+        remote.check("owner/notes", ref="--upload-pack=x")
 
 
 def test_every_folder_declaring_the_skill_is_scanned(repository):
@@ -65,7 +66,10 @@ def test_every_folder_declaring_the_skill_is_scanned(repository):
     assert result["level"] == "danger" and result["files_read"] == 3
     assert {f["file"] for f in result["findings"]} == {"mirror/alpha/SKILL.md"}
     assert result["install"] == f"npx skills add owner/notes@{result['source']['commit']} --skill alpha"
-    clean = remote.check("https://github.com/owner/notes/tree/HEAD/skills/alpha")
+    # The address of the clean one: its install command goes by the name, and could install the other.
+    named = remote.check("https://github.com/owner/notes/tree/HEAD/skills/alpha")
+    assert named["source"]["path"] == "skills/alpha/SKILL.md" and named["level"] == "danger"
+    clean = remote.check("https://github.com/owner/notes/tree/HEAD/skills/beta-folder")
     assert clean["level"] == "no_finding" and clean["findings"] == [] and "not a statement" in clean["note"]
 
 

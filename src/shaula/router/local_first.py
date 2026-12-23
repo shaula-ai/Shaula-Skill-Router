@@ -25,6 +25,7 @@ the list an agent took three unrelated installed skills for the answer.
 """
 import sys
 
+from . import user_skills
 from .hosted import ONLINE_ID, Unreachable
 
 CLOSE = 0.86       # at or above: an installed skill answers the request, the online catalog is not asked
@@ -146,8 +147,10 @@ def _installed(row, score, close, related):
     that all agree when a handful of skills is everything there is to rank. One that is merely
     the nearest of what is installed is cut to a line."""
     if score < related:
+        tier = (row.get("safety") or {}).get("tier")
         return {"id": row["id"], "name": row["name"], "brief": " ".join((row.get("description") or "").split())[:110],
-                "installed": row.get("installed") or [], "match": "nearest"}
+                "installed": row.get("installed") or [], **{key: True for key in ("user", "project") if row.get(key)},
+                **({"safety": {"tier": tier}} if tier in ("caution", "danger") else {}), "match": "nearest"}
     row = {key: value for key, value in row.items() if key != "support"}
     row["match"] = "close" if score >= close else "related"
     return row
@@ -163,14 +166,29 @@ class KeywordLocal:
 
         self._skills = list(skills)
         self._index = KeywordIndex(self._skills) if self._skills else None
+        own = {user_skills.words(skill): row for row, skill in enumerate(self._skills) if not skill.get("project")}
+        self._own = {row: own.get(user_skills.words(skill)) for row, skill in enumerate(self._skills) if skill.get("project")}
 
     def _own_skills_only(self):
         if not self._skills:
             raise RuntimeError("No skills were found on this machine.")
         return True
 
-    def search(self, query, *, alt=None, k=8, also=(), **_):
-        return [self.describe(row) for row in self._index.rank([query, alt, *also])[:k]]
+    def search(self, query, *, alt=None, k=8, also=(), more=0, expanded_query=None, **_):
+        if k < 1:
+            raise ValueError("Expected k of 1 or more")
+        ranked = self._index.rank([query, alt, *also, expanded_query], max(50, k + more))
+        # The user's own skill comes with a project's copy of it, though its phrases made it score lower.
+        own = [self._own.get(row) for row in ranked]
+        ranked = user_skills.own_first(dict.fromkeys(row for pair in zip(own, ranked) for row in pair if row is not None), self._skills)
+
+        def brief(row):
+            skill = self._skills[row]
+            tier = (skill.get("safety") or {}).get("tier")
+            return {"id": row, "name": skill["name"], "brief": " ".join((skill.get("description") or "").split())[:110],
+                    **{key: True for key in ("user", "project") if skill.get(key)},
+                    **({"safety": tier} if tier in ("caution", "danger") else {})}
+        return [self.describe(row) for row in ranked[:k]] + [brief(row) for row in ranked[k:k + more]]
 
     def closeness(self, row, texts):
         return -1.0
@@ -178,7 +196,7 @@ class KeywordLocal:
     def describe(self, row, include_danger=True):
         if type(row) is not int or not 0 <= row < len(self._skills):
             raise ValueError(f"No skill with id {row!r}; use an id returned by search")
-        return {"id": row, **{key: value for key, value in self._skills[row].items() if key != "triggers"}}
+        return {"id": row, **{key: value for key, value in self._skills[row].items() if key not in ("triggers", "scanned")}}
 
     def variants(self, name, include_danger=True):
         return [self.describe(row) for row, skill in enumerate(self._skills)
@@ -205,5 +223,4 @@ def local_layer(index_dir=None, user_dir=None, own_skills=()):
     if has_model():
         from .worker import Worker
         return Worker(index_dir, user_dir, own_skills)
-    from . import user_skills
-    return KeywordLocal([*user_skills.load(user_dir), *own_skills])
+    return KeywordLocal(user_skills.together(user_skills.load(user_dir), own_skills))

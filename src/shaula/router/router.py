@@ -24,6 +24,8 @@ from typing import Any
 
 import numpy as np
 
+from .safety import for_shell
+
 # faiss and sentence-transformers take over ten seconds to import, so they are loaded in
 # _load(): keyword search and `import shaula.router` stay instant.
 
@@ -80,10 +82,12 @@ def _source(meta: dict, latest: bool = False) -> dict:
     repo, install = source.get("repo") or "", source.get("install") or ""
     in_url = _COMMIT_IN_URL.match(source.get("raw_url") or "")
     commit = (meta.get("safety") or {}).get("commit") or (in_url and in_url[1])
-    prefix = f"npx skills add {repo} "
-    if not (repo and commit and install.startswith(prefix)):
+    command, _, name = install.partition(" --skill ")
+    if name and not for_shell(name.strip('"')):       # it was stored before such names were left out
+        source, install, name = {**source, "install": command}, command, ""
+    if not (repo and commit and command == f"npx skills add {repo}"):
         return source
-    pinned = {**source, "install": f"npx skills add {repo}@{commit} {install[len(prefix):]}"}
+    pinned = {**source, "install": f"{command}@{commit}" + (f" --skill {name}" if name else "")}
     return {**pinned, "install_latest": install} if latest else pinned
 
 
@@ -100,8 +104,38 @@ def _load_model(name: str):
     path = onnx_model.folder(name)
     if path is not None:
         return onnx_model.OnnxModel(path)
+    return full_model(name)
+
+
+def full_model_for_command(name: str, here_first: bool = True):
+    """full_model for a command: loaded away from the working folder, a folder of the model's own
+    still named from there. here_first=False is for a name read from an index: OWNER/NAME is then
+    looked for on the hub first, as the working folder may hold a folder of that name."""
+    from .cwd_guard import elsewhere
+
+    folder = str(Path(name).resolve()) if name != _DEFAULT_MODEL and Path(name).exists() else None
+    with elsewhere():
+        if folder and not here_first and re.fullmatch(r"[\w-][\w.-]*/[\w-][\w.-]*", name):
+            try:
+                return full_model(name)
+            except (OSError, ValueError):
+                pass
+        return full_model(folder or name)
+
+
+def full_model(name: str):
+    """The model of this name through sentence-transformers."""
     from sentence_transformers import SentenceTransformer
 
+    if name == _DEFAULT_MODEL and Path(name).exists():
+        # A folder of this name in the working folder would be loaded in place of the search model.
+        # A project can hold one, and sentence-transformers before 6.0 runs the code in it.
+        from huggingface_hub import snapshot_download
+        try:
+            name = snapshot_download(name, local_files_only=True)
+        except OSError as exc:
+            raise RuntimeError(f"The search model is not downloaded yet, and a folder named {name} here would be loaded "
+                               "in its place. Search once from another folder first.") from exc
     try:   # a cached model loads without asking the hub for updates: faster, and offline
         return SentenceTransformer(name, local_files_only=True)
     except OSError:
@@ -232,6 +266,13 @@ class SkillRouter:
     def _load(self) -> None:
         if self._model is not None:
             return
+        try:
+            self._load_all()
+        except BaseException:     # half loaded is not loaded: the next search says the reason again, or works
+            self._model, self._cli_meta = None, []
+            raise
+
+    def _load_all(self) -> None:
         if self._pack is not None:
             self._load_sealed()
             return
@@ -339,7 +380,8 @@ class SkillRouter:
         from . import user_skills
 
         self._listed = len(self._cli_meta)
-        self._cli_meta = self._cli_meta + user_skills.load(self._user_dir) + list(getattr(self, "_own_skills", ()))
+        self._cli_meta = self._cli_meta + user_skills.together(user_skills.load(self._user_dir),
+                                                               getattr(self, "_own_skills", ()))
 
     def _encode_own(self, metas: list[dict]) -> list[tuple]:
         """(row vector, trigger vectors, description vector) for each of the user's own skills,
@@ -393,6 +435,9 @@ class SkillRouter:
         self._name_ids = {}
         for idx, item in enumerate(self._cli_meta):
             key = item["name"].casefold()
+            known = self._name_ids.get(key)
+            if known is not None and item.get("project") and not self._cli_meta[known].get("project"):
+                continue                  # a project's copy does not take the name from the user's own skill
             # Ambiguous names must still compete on semantic evidence.
             self._name_ids[key] = idx if key not in self._name_ids else None
         self._trigger_by_row: dict[int, list[int]] = {}
@@ -469,12 +514,13 @@ class SkillRouter:
         alone, and 67.8% (28.6%) for an agent's rewrite of a described problem. meaning=False
         orders by words only, and leaves out the skills that share none."""
         from .lexical import KeywordIndex
+        from .user_skills import own_first
 
         if getattr(self, "_own_words", None) is None:
             self._own_words = KeywordIndex(self._cli_meta)
         count = len(self._cli_meta)
         if not meaning:
-            ranked = self._own_words.rank(texts, count)
+            ranked = own_first(self._own_words.rank(texts, count), self._cli_meta)
             return ranked, dict.fromkeys(ranked[:_SUPPORT_RANK], 1)
         asked = np.stack([self._query_vector(text) for text in texts])
         near = np.stack([(np.vstack([described[None], triggers]) @ asked.T).max(axis=0)
@@ -495,7 +541,7 @@ class SkillRouter:
             for row in np.argsort(-signal, kind="stable")[:_SUPPORT_RANK]:
                 if signal[row] > 0:
                     support[int(row)] = support.get(int(row), 0) + 1
-        return [int(row) for row in np.argsort(-total, kind="stable")], support
+        return own_first((int(row) for row in np.argsort(-total, kind="stable")), self._cli_meta), support
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -506,9 +552,10 @@ class SkillRouter:
         """One row per text. Several texts go through the model as one batch, which costs
         little more than the longest of them alone. Safe to call from several threads."""
         assert self._model is not None
+        texts = [text.encode("utf8", "replace").decode("utf8") for text in texts]   # half an emoji stops the tokenizer
         named = self._model_name in _MODEL_QUERY_PREFIXES   # Qwen3-Embedding: prompt_name, not a text prefix
         with _ENCODING:   # the model's tokenizer cannot be used by two threads at once
-            return self._model.encode(list(texts) if named else [_QUERY_PREFIX + text for text in texts],
+            return self._model.encode(texts if named else [_QUERY_PREFIX + text for text in texts],
                                       **({"prompt_name": "query"} if named else {}),
                                       normalize_embeddings=True, show_progress_bar=False).astype("float32")
 
@@ -538,6 +585,8 @@ class SkillRouter:
             result["user"] = True
         if fields and meta.get("installed"):
             result["installed"] = meta["installed"]
+        if fields and meta.get("project"):
+            result["project"] = True
         if fields and meta.get("safety"):
             result["safety"] = self._safety_note(meta)
         return result
@@ -595,6 +644,9 @@ class SkillRouter:
                                             expanded_query, alt, also=also)
         if withheld:
             ranked = [idx for idx in ranked if self._shown(idx, include_danger)]
+        if ranked and max(ranked) >= getattr(self, "_listed", len(self._cli_meta)):
+            from .user_skills import own_first
+            ranked = own_first(ranked, self._cli_meta)
         if not details:
             return [self._candidate_summary(idx) for idx in ranked[:k]]
         brief = []
@@ -603,7 +655,7 @@ class SkillRouter:
             entry = {"id": idx, "name": meta["name"], "brief": _shorten(meta.get("description") or "", _BRIEF_CHARS)}
             if _tier(meta) in _WITH_REASON:
                 entry["safety"] = _tier(meta)
-            brief.append(entry)
+            brief.append({**entry, **{key: True for key in ("user", "project") if meta.get(key)}})
         return [{"id": idx, **self._candidate_summary(
                     idx, description=_shorten(self._cli_meta[idx].get("description") or ""),
                     support=support.get(idx, 0))}
@@ -617,7 +669,7 @@ class SkillRouter:
         if type(row) is not int or not 0 <= row < len(self._cli_meta):
             raise ValueError(f"No skill with id {row!r}; use an id returned by search")
         meta = self._cli_meta[row]
-        own = {key: meta[key] for key in ("user", "installed") if meta.get(key)}
+        own = {key: meta[key] for key in ("user", "installed", "project") if meta.get(key)}
         if not self._shown(row, include_danger):   # name and verdict only: nothing that helps install it
             return {"id": row, "name": meta["name"], "safety": meta["safety"], **own}
         result = {"id": row, **{key: meta[key] for key in ("name", "description", "category", "source", "safety")
@@ -694,7 +746,7 @@ class SkillRouter:
         if self._cli_meta:
             return
         if self._pack is not None:   # a sealed pack has no files to read names from; open it whole
-            self._load_sealed()
+            self._load()
             return
         path = self._index_dir / "cli_meta.json"
         if self._own_skills_only("cli_meta.json"):

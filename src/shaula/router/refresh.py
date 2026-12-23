@@ -35,12 +35,11 @@ OUT/refreshed.json records the commit each repository was read at, so the next c
 OUT with a new WORK folder, compares against it.
 """
 import argparse
-import bisect
+import contextlib
 import hashlib
 import json
 import os
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -53,7 +52,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import remote, safety, unlisted, user_skills
+from . import cwd_guard, remote, safety, unlisted, user_skills
 from .description_rank import passage, vector_path
 
 MAX_FILES = 2000     # files of one skill folder that are read; a larger folder has only its SKILL.md read
@@ -107,19 +106,13 @@ def _say(text):
     print(text, flush=True)
 
 
+_NO_LOGIN = ["-c", "credential.helper="]
+
+
 def _run(args, cwd=None, timeout=180, data=None):
     """(exit code, stdout bytes, stderr text) of one git command. credential.helper is emptied:
     a repository that turned private must read as gone, not open with the account of whoever runs this."""
-    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-    feed = {"input": data.encode("utf8")} if data is not None else {"stdin": subprocess.DEVNULL}
-    try:
-        done = subprocess.run([*remote._GIT, "-c", "credential.helper=", *args], cwd=cwd, env=env,
-                              capture_output=True, timeout=timeout, **feed)
-    except FileNotFoundError:
-        raise ValueError("git is needed to refresh an index and was not found on PATH") from None
-    except subprocess.TimeoutExpired:
-        return -1, b"", f"took more than {timeout} seconds"
-    return done.returncode, done.stdout, done.stderr.decode("utf8", "replace")
+    return remote.run([*_NO_LOGIN, *args], cwd, timeout, data, GCM_INTERACTIVE="never")
 
 
 def head(repo):
@@ -196,6 +189,28 @@ def describe(text, path, repo):
     return name, description[:4000]
 
 
+def _scanner_command(scanner):
+    command = [str(part) for part in scanner] if isinstance(scanner, (list, tuple)) else [str(scanner)]
+    if os.name == "nt" and command[0].lower().endswith((".cmd", ".bat")):
+        raise ValueError(f"{command[0]} cannot be the second scanner: for a .cmd or .bat file Windows would read the "
+                         "name of a skill's folder, which a stranger chose, as commands. Name the program it starts.")
+    # Windows starts a program by a relative path only when it is written with backslashes.
+    start = os.path.abspath(command[0]) if os.path.dirname(command[0]) else cwd_guard.program(command[0])
+    return [start, *command[1:]]
+
+
+def usable_scanner(scanner):
+    """The scanner, once it has been started: one that cannot start would leave every skill looking
+    as if it had found nothing."""
+    try:
+        subprocess.run([*_scanner_command(scanner), "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    except subprocess.TimeoutExpired:
+        pass
+    except OSError as exc:
+        raise ValueError(f"The second scanner cannot be started: {scanner} ({exc})") from None
+    return scanner
+
+
 def second_scan(folder, scanner=None, timeout=300):
     """The second scanner's verdict on one skill folder: {"name", "max", "high": [rule ids]} or {"name", "error"}.
     The folder is only read. No API key reaches the scanner, so it cannot call a model."""
@@ -205,8 +220,7 @@ def second_scan(folder, scanner=None, timeout=300):
     env = {k: v for k, v in os.environ.items() if not k.upper().endswith(("_API_KEY", "_TOKEN", "_KEY", "_SECRET"))}
     env["PYTHONUTF8"] = "1"
     try:
-        command = [str(part) for part in scanner] if isinstance(scanner, (list, tuple)) else [str(scanner)]
-        done = subprocess.run([*command, "scan", str(folder), "--use-behavioral", "--format", "json"],
+        done = subprocess.run([*_scanner_command(scanner), "scan", str(folder), "--use-behavioral", "--format", "json"],
                               capture_output=True, timeout=timeout, env=env)
         text = done.stdout.decode("utf8", "replace")
         found = json.loads(text[text.index("{"):])
@@ -236,83 +250,64 @@ def inspect(repo, old=None, indexed=(), known=(), tip=None, only=None, most=None
     only the SKILL.md was) and why. only: a skill folder; the skills outside it are not read.
     most: refuse (ValueError) a repository with more skills to read than that."""
     with tempfile.TemporaryDirectory(prefix="shaula-refresh-", ignore_cleanup_errors=True) as temp:
-        def git(*args, data=None, timeout=180):
-            code, out, err = _run(args, cwd=temp, timeout=timeout, data=data)
-            if code:
-                kind = Limited if _REFUSED.search(err) else ValueError
-                raise kind(f"git {args[0]} failed for {repo}: {' '.join(err.split())[-200:]}")
-            return out
-
-        fetch = ("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin")
-        git("init", "-q", "--object-format=" + ("sha256" if tip and len(tip) == 64 else "sha1"))
-        git("remote", "add", "origin", remote._ORIGIN.format(repo))
-        git(*fetch, "HEAD")
-        new = git("rev-parse", "FETCH_HEAD").decode().strip()
-        result = {"commit": new, "previous": old, "history": True, "new": [], "changed": [], "removed": [],
+        commit = remote.Commit(repo, os.path.join(temp, "git"), options=_NO_LOGIN, seconds=3600, sha256=bool(tip) and len(tip) == 64,
+                               failed=lambda err: Limited if _REFUSED.search(err) else ValueError)
+        result = {"commit": commit.id, "previous": old, "history": True, "new": [], "changed": [], "removed": [],
                   "unread": []}
-        if new == old:
+        if commit.id == old:
             return result
-        files = sorted(f for f in git("ls-tree", "-r", "--name-only", "-z", new).decode("utf8", "replace").split("\0") if f)
+        commit.list()
+        # A folder with a name that cannot be read right is not read at all.
+        spoiled = {""} if commit.refused else set()
+        spoiled |= {path[:at] for path in commit.refused[:1000] for at, ch in enumerate(path) if ch == "/"}
+        if len(commit.refused) > 1000:
+            raise ValueError(f"{repo} holds {len(commit.refused)} file names git refuses")
+        closed = {path for path in commit.paths if path.endswith("/SKILL.md") and path.rpartition("/")[0] in spoiled}
+        result["unread"] += sorted(closed.union(path for path in commit.refused if path.endswith("/SKILL.md")))
         diff = None
         if old:
             try:
-                git(*fetch, old)
-                names = git("diff", "--name-status", "--no-renames", "-z", old, new).decode("utf8", "replace").split("\0")
+                commit.fetch(old)
+                names = commit.git("diff", "--name-status", "--no-renames", "-z", old, commit.id).decode("utf8", "backslashreplace").split("\0")
                 diff = dict(zip(names[1::2], names[0::2]))
+                diff.update({link: "M" for link in commit.through_links(list(diff)) if link not in diff})
             except Limited:
                 raise
             except ValueError:      # history was rewritten: the indexed commit is no longer there
                 result["history"] = False
-        added, changed, result["removed"] = classify(indexed, known, files, diff)
-        wanted = added + changed
+        added, changed, result["removed"] = classify(indexed, known, commit.paths, diff)
+        wanted = [path for path in added + changed if path not in closed]
         if only is not None:
             folder = only.strip("/")
             wanted = [p for p in wanted if p.rpartition("/")[0] == folder or p.startswith(folder + "/") or not folder]
         if most is not None and len(wanted) > most:
             raise ValueError(f"{repo} holds {len(wanted)} skills; send one skill folder at a time")
-        if not wanted:
-            return result
-
-        def size(folder):
-            return bisect.bisect_left(files, folder + "0") - bisect.bisect_left(files, folder + "/")
-
-        whole = {p for p in wanted if "/" in p and size(p.rpartition("/")[0]) <= MAX_FILES}
-        if len(wanted) > MAX_FOLDERS:
-            whole, patterns = set(), ["/SKILL.md", "**/SKILL.md"]
-        else:
-            escape = lambda path: re.sub(r"([*?\[\\])", r"\\\1", path)
-            patterns = [f"/{escape(p.rpartition('/')[0])}/" if p in whole else f"/{escape(p)}" for p in wanted]
-        git("sparse-checkout", "set", "--no-cone", "--stdin", data="\n".join(patterns) + "\n")
-        try:
-            git("checkout", "-q", new, timeout=900)
-        except Limited:
-            raise
-        except ValueError:      # a file name this system cannot hold; what was written is still read
-            pass
-        for path in wanted:
-            try:
-                raw = Path(temp, path).read_bytes()
-            except OSError:
-                code, raw, err = _run(["cat-file", "blob", f"{new}:{path}"], cwd=temp)
-                if code and _REFUSED.search(err):
-                    raise Limited(f"git cat-file failed for {repo}: {' '.join(err.split())[-200:]}")
-                if code:
+        whole = {}
+        if len(wanted) <= MAX_FOLDERS:
+            roots = {p: p.rpartition("/")[0] for p in wanted if "/" in p}
+            whole = {p: commit.files(root) for p, root in roots.items() if len(commit.below(root)) <= MAX_FILES}
+        places = [commit.leads_to(p) for p in wanted]        # a SKILL.md may be a link to another
+        commit.get([*places, *(place for files in whole.values() for _, place, _ in files)])
+        with contextlib.closing(commit.read(places, MAX_BYTES)) as texts:
+            # The second scanner may take hours for all of them: git is not kept waiting for it.
+            for n, (path, raw) in enumerate(zip(wanted, list(texts) if whole else texts)):
+                if raw is None or len(raw) > MAX_BYTES:
                     result["unread"].append(path)
                     continue
-            if len(raw) > MAX_BYTES:
-                result["unread"].append(path)
-                continue
-            folder = Path(temp, path).parent
-            second = None
-            if path in whole and folder.is_dir():
-                findings, basis = safety.scan(folder)["findings"], "rule-scan"
-                second = second_scan(folder)
-            else:
-                findings, basis = safety.scan_text(raw.decode("utf8", "replace")), "rule-scan-md"
-            record = _record(path, raw, findings, basis, repo)
-            if second:
-                record["scanner"] = second
-            result["changed" if path in changed else "new"].append(record)
+                second = None
+                if path in whole:
+                    findings, basis = commit.scan(whole[path])["findings"], "rule-scan"
+                    if _SCANNER:
+                        folder = Path(temp, f"skill-{n}")
+                        folder.mkdir()
+                        left = commit.write(whole[path], folder)
+                        second = {**second_scan(folder), **({"left_out": left} if left else {})}
+                else:
+                    findings, basis = safety.scan_bytes(raw)[0], "rule-scan-md"
+                record = _record(path, raw, findings, basis, repo)
+                if second:
+                    record["scanner"] = second
+                result["changed" if path in changed else "new"].append(record)
         return result
 
 
@@ -429,8 +424,10 @@ def check(index, work, repos=None, limit=None, workers=4, new_since=None, max_ne
     """Ask the repositories of an index what changed; append one line each to WORK/repos.jsonl.
     scanner: path of a second scanner for whole skill folders (see second_scan)."""
     global _SCANNER
-    previous, _SCANNER = _SCANNER, scanner or os.environ.get("SHAULA_SECOND_SCANNER") or None
-    scanner = _SCANNER
+    scanner = scanner or os.environ.get("SHAULA_SECOND_SCANNER") or None
+    if scanner:
+        usable_scanner(scanner)
+    previous, _SCANNER = _SCANNER, scanner
     index, work = Path(index), Path(work)
     work.mkdir(parents=True, exist_ok=True)
     listed = _repositories(json.loads((index / "cli_meta.json").read_text(encoding="utf8")), _checked(index))
@@ -549,13 +546,10 @@ def _second_alarm(m):
 
 
 def _encoder(model):
-    from sentence_transformers import SentenceTransformer
-
     from .build_index import PASSAGE_PREFIX
-    try:
-        loaded = SentenceTransformer(model, local_files_only=True)
-    except OSError:
-        loaded = SentenceTransformer(model)
+    from .router import full_model_for_command
+
+    loaded = full_model_for_command(model, here_first=False)
     return lambda texts: loaded.encode([PASSAGE_PREFIX + t for t in texts], batch_size=32,
                                        normalize_embeddings=True, show_progress_bar=False)
 
@@ -755,6 +749,8 @@ def apply(index, work, out, encode=None, allow_drop=0.02, today=None, log=_say, 
         "kept_at_a_commit_that_is_gone": sum(r.get("indexed_commit_still_there") is False for r in review),
         "phrases_to_rewrite": sum(r["kind"] == "phrases" for r in review),
         "second_scanner_alarms": sum(r["kind"] == "scanner" for r in review),
+        "second_scanner_errors": sum("error" in (skill.get("scanner") or {}) for r in results(work).values()
+                                     for kind in ("new", "changed") for skill in r.get(kind) or ()),
         "added": added, "added_by_tier": dict(Counter(m["safety"]["tier"] for m in new_meta[len(keep):])),
         "left_out_thin": sum(reason == "thin" for _, reason, _ in left_out),
         "left_out_copy": sum(reason == "copy" for _, reason, _ in left_out),

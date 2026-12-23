@@ -1,12 +1,15 @@
 """Interactive or one-shot read-only skill search: the skills installed on this machine, the ones
 added with shaula-add, and the index when there is one. Without a search model it matches keywords."""
 import argparse
-import json
+import os
 import re
 import sys
 import time
+from importlib.util import find_spec
+from pathlib import Path
 
-from . import installed, telemetry, user_skills
+from . import installed, safety, telemetry, user_skills
+from .cwd_guard import elsewhere
 from .local_first import KeywordLocal, has_model
 from .query_rewrite import rewrite
 
@@ -39,7 +42,7 @@ def run(router, args, report=None):
                                 also=also)
         if report:
             report.search(results, (time.perf_counter() - started) * 1000)
-        print(json.dumps(results, ensure_ascii=False, indent=2))
+        print(safety.as_json(results))
     if args.query is not None:
         show(args.query, args.alt, args.also)
     else:
@@ -51,6 +54,34 @@ def run(router, args, report=None):
             if not query:
                 break
             show(query)
+
+
+def open_router(args):
+    """What the options ask to search, with the best this install can do."""
+    own = [] if args.no_installed else installed.find()
+    indexed = (Path(args.index_dir or Path.home() / ".shaula" / "indices") / "cli_meta.json").is_file()
+    # An index can be read without a model: by keyword, by name or by id. Only one named with
+    # --index-dir, so that an id a search printed and the one given to --describe mean the same skill.
+    without_model = (indexed and args.index_dir
+                     and (args.method == "lexical" or args.describe is not None or args.variants is not None))
+    if without_model and not (find_spec("numpy") and find_spec("faiss")):
+        raise ValueError('Reading an index needs numpy and faiss: pip install "shaula-skill-router[onnx]". '
+                         "This request needs no search model.")
+    if has_model() or without_model:
+        from .router import SkillRouter
+        return SkillRouter(index_dir=args.index_dir and os.path.abspath(args.index_dir),
+                           user_dir=args.user_dir and os.path.abspath(args.user_dir), own_skills=own)
+    if args.index_dir and not indexed:
+        raise ValueError(f"No index at {args.index_dir}")
+    if args.index_dir:
+        raise ValueError("Searching an index needs a search model: install the \"local\" extra, or the \"onnx\" extra "
+                         "with SHAULA_ONNX_MODEL set. Leave out --index-dir to search the skills on this machine.")
+    if indexed:
+        print("No search model: the index in ~/.shaula/indices is not searched, only the skills on this machine.",
+              file=sys.stderr)
+    router = KeywordLocal(user_skills.together(user_skills.load(args.user_dir), own))
+    router._own_skills_only()                 # says so when there is nothing to search
+    return router
 
 
 def main():
@@ -70,23 +101,18 @@ def main():
     report = telemetry.Reporter()
     report.notice()
     try:
-        own = [] if args.no_installed else installed.find()
-        if has_model():
-            from .router import SkillRouter
-            router = SkillRouter(index_dir=args.index_dir, user_dir=args.user_dir, own_skills=own)
-        else:
-            router = KeywordLocal([*user_skills.load(args.user_dir), *own])
-            router._own_skills_only()     # says so when there is nothing to search
+        router = open_router(args)
         if args.describe is not None:
             started = time.perf_counter()
             detail = router.describe(args.describe)
             report.get(args.describe, detail, (time.perf_counter() - started) * 1000)
-            print(json.dumps(detail, ensure_ascii=False, indent=2))
+            print(safety.as_json(detail))
         elif args.variants is not None:
-            print(json.dumps(router.variants(args.variants), ensure_ascii=False, indent=2))
+            print(safety.as_json(router.variants(args.variants)))
         else:
-            run(router, args, report)
-    except (RuntimeError, ValueError) as exc:   # no index yet, or a bad id or k: no traceback
+            with elsewhere():
+                run(router, args, report)
+    except (RuntimeError, ValueError, FileNotFoundError) as exc:   # no index yet, or a bad id or k: no traceback
         sys.exit(str(exc))
     finally:
         report.flush()
