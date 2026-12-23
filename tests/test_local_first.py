@@ -303,6 +303,12 @@ def test_with_a_model_shared_words_count_beside_closeness_when_installed_skills_
     assert layers.search("use deploy", alt="用 deploy 部署")[0]["name"] == "deploy"        # asked for by name
     assert len(layers.search("部署")) == 4
 
+    import shaula.router
+    monkeypatch.setattr(shaula.router, "_installed", router)      # 0.3.2 raised KeyError here: only without a model did it work
+    found = shaula.router.find_skills("幫我檢查合約", "review a contract", k=2)
+    assert len(found) == 2 and found[0]["name"] == "contract-review"
+    assert found[0]["description"] == "Review a contract and flag risky clauses"
+
 
 def test_the_shell_and_python_find_installed_skills_without_the_model_libraries(tmp_path):
     """An agent that does not see the server's tools falls back to shaula-search."""

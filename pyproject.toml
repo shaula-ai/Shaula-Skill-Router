@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shaula-skill-router"
-version = "0.3.2"
+version = "0.3.3"
 description = "Find the right agent skill for a task among the skills installed on this machine"
 readme = "README.md"
 license = "AGPL-3.0-only"

@@ -24,7 +24,7 @@ empty params; the caller decides how to fill them.
 
 from shaula.router import validator
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 
 def __getattr__(name):
@@ -87,7 +87,8 @@ def find_skills(request: str, *wordings: str, k: int = 5) -> list[dict]:
     if not request.strip():
         return []
     alt, also = (wordings[0], wordings[1:]) if wordings else (None, ())
-    return [_installed.describe(row["id"]) for row in _installed.search(request, alt=alt, also=also, k=k)]
+    found = _installed.search(request, alt=alt, also=also, k=k, details=True)     # details: rows carry their id
+    return [_installed.describe(row["id"]) for row in found]
 
 
 __all__ = ["SkillRouter", "find_skills", "route", "validator"]
