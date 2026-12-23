@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shaula-skill-router"
-version = "0.3.1"
+version = "0.3.2"
 description = "Find the right agent skill for a task among the skills installed on this machine"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -49,13 +49,13 @@ onnx = [
     "tokenizers>=0.15,<1",   # 1.0 replaced the padding and truncation calls onnx_model.py makes
 ]
 mcp = [
-    "mcp>=1.2,<2",
+    "mcp>=1.7,<2",       # 1.7 is the first whose FastMCP can mark a tool as read-only
 ]
 online = [
     "faiss-cpu>=1.7.4",
     "sentence-transformers>=2.7.0",
     "numpy>=1.26",
-    "mcp>=1.2,<2",
+    "mcp>=1.7,<2",
     "uvicorn>=0.30",
 ]
 online-onnx = [
@@ -63,7 +63,7 @@ online-onnx = [
     "numpy>=1.26",
     "onnxruntime>=1.17",
     "tokenizers>=0.15,<1",   # 1.0 replaced the padding and truncation calls onnx_model.py makes
-    "mcp>=1.2,<2",
+    "mcp>=1.7,<2",
     "uvicorn>=0.30",
 ]
 pack = [

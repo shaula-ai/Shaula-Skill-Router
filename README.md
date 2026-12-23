@@ -51,10 +51,17 @@ codex plugin marketplace add shaula-ai/Shaula-Skill-Router
 codex plugin add shaula-skill-router@shaula
 ```
 
-Restart the agent, then name it in your request: "use shaula to find a skill for reviewing a
-contract". Without the name, an agent may go by its own list of skills and not search. It may ask
-you to allow the `shaula` tools first. `python -m shaula.router.installed` lists the skills it can
-see.
+Restart the agent, then ask for a skill: "find me a skill for reviewing a contract". It may ask you
+to allow the `shaula` tools first. `python -m shaula.router.installed` lists the skills it can see.
+
+Given a task and no word about skills, an agent often starts on it without searching. To have it look
+first, add this to `AGENTS.md` (Codex) or `CLAUDE.md` (Claude Code), in the project or in your home
+folder's `.codex` or `.claude`:
+
+```
+Before you start a task, other than a quick question or a small edit, use the shaula-skill-router
+skill to look for an installed skill that covers it.
+```
 
 The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: `search_skills`,
 `get_skill` and `list_variants`. It reads the skills in `~/.claude/skills`, `~/.codex/skills` and
@@ -71,25 +78,79 @@ The plugin starts `shaula-mcp`, an MCP server on your machine with three tools: 
 | `pip install "shaula-skill-router[mcp,onnx]"`, with `SHAULA_ONNX_MODEL` set | about 337 MB, plus a model folder of 265 MB | By meaning, with the compressed search model; no PyTorch |
 | `pip install "shaula-skill-router[mcp,local]"` | about 2 GB with torch | By meaning, with the full search model |
 
-By keyword: a request is matched on the words it shares with a skill's name and description. Up to
-five skills come back, each as one line, and `get_skill` gives the whole description. The agent is
-asked to send each request in Chinese and in English. When only Chinese arrives, a built-in list of
-about 400 task words stands in for the English.
+Up to five skills come back, best first. The agent is asked to send each request in Chinese and in
+English.
 
-Measured with 200 skills installed, on requests written by a model from the skills' own
-descriptions, for skills that were not used to tune the ranking:
+By keyword: a request is matched on the words it shares with a skill's name and description. Each
+result is one line, and `get_skill` gives the whole description. When only Chinese arrives, a
+built-in list of about 400 task words stands in for the English.
 
-| Request | Right skill first, 0.3.0 | 0.3.1 | In the first three, 0.3.0 | 0.3.1 |
-|---|---|---|---|---|
-| Names the task, Chinese and English | 72.9% | 95.2% | 95.2% | 96.3% |
-| Names the task, Chinese only | 56.8% | 77.5% | 64.4% | 85.5% |
-| Vague, rewritten by the agent | 61.8% | 74.1% | 79.3% | 85.0% |
-| Describes a problem, rewritten by the agent | 42.4% | 64.4% | 64.6% | 76.3% |
+By meaning: closeness in meaning and shared words are added up. A skill that is near enough is given
+in full, marked `match: close` or `related`; the others are one line each, marked `nearest`, and are
+often unrelated. The model loads in a process of its own, so the server answers the agent at once and
+only the first search of a session waits for the model. Up to 0.3.1 closeness alone set the order,
+which was worse than keywords.
 
-By meaning: the three installed skills nearest the request come back. One that is near enough is
-given in full, marked `match: close` or `related`; the others are one line each, marked `nearest`,
-and are often unrelated. The model loads in a process of its own, so the server answers the agent
-at once and only the first search of a session waits for the model.
+How often the right skill came first, with 200 skills installed, on requests written by a model from
+the skills' own descriptions, for skills that were not used to tune the ranking (1,600 searches a
+row; by meaning with the compressed model):
+
+| Request | By keyword | By meaning, 0.3.1 | By meaning, 0.3.2 |
+|---|---|---|---|
+| Names the task, Chinese and English | 93.9% | 80.5% | 95.8% |
+| Names the task, Chinese only | 76.5% | 50.3% | 83.6% |
+| Vague, rewritten by the agent | 71.9% | 57.9% | 77.3% |
+| Describes a problem, rewritten by the agent | 64.6% | 28.6% | 67.8% |
+
+In the first five, by keyword and by meaning (0.3.2): 95.9% and 97.9%, 87.2% and 92.2%, 86.5% and
+89.8%, 79.2% and 83.8%.
+
+### From Python, with a model on your own machine
+
+Installing the package does not change a model: your program has to call it. `find_skills` gives the
+installed skills that fit a request, each with its name, full description and the path of its
+`SKILL.md`. It needs no search model and no server. With a model run by [Ollama](https://ollama.com):
+
+```python
+import json
+from pathlib import Path
+
+import ollama                              # pip install ollama
+from shaula.router import find_skills      # pip install shaula-skill-router
+
+MODEL = "qwen3:8b"
+request = "幫我看這份合約有沒有對我不利的條款"
+
+def ask(system, form=None):
+    return ollama.chat(MODEL, format=form, think=False, options={"temperature": 0}, messages=[
+        {"role": "system", "content": system}, {"role": "user", "content": request}]).message.content
+
+# 1. The model writes the task as one sentence, in Chinese and in English.
+form = {"type": "object", "required": ["chinese", "english"],
+        "properties": {"chinese": {"type": "string"}, "english": {"type": "string"}}}
+task = json.loads(ask(
+    "The user wants something done. Do not do it. Write what is to be done as one short, direct sentence "
+    "(what is done, to what, with what result), once in Traditional Chinese and once in English. When the "
+    "user describes a problem, write the task that would solve it. Keep product names and file types as "
+    "written.", form))
+
+# 2. Python searches the installed skills, with the user's own words as well.
+found = find_skills(task["chinese"], task["english"], request, k=10)
+
+# 3. The model picks from the few that came back.
+listed = "\n".join(f"- {skill['name']}: {skill['description']}" for skill in found)
+name = ask(f"These skills on the user's computer may fit the user's request:\n{listed}\n\nChoose the one that "
+           "fits best. Reply with only the skill's name, exactly as written, and nothing else.").strip()
+skill = next((skill for skill in found if skill["name"] == name), found[0])
+print(skill["name"], skill["source"]["path"])
+instructions = Path(skill["source"]["path"]).read_text(encoding="utf8")   # read it before you follow it
+```
+
+Measured with `qwen3:8b`, 200 skills installed and 60 requests in Chinese that were not used to tune
+anything (20 of each kind). It picked the right skill for 90% of the requests that name the task, 75%
+of the vague ones and 65% of those that only describe a problem. The longest prompt was 1,324 tokens.
+The names and descriptions of all 200 skills together take about 16,000, and Ollama's default context
+on the computer we used is 4,096.
 
 ### The compressed search model
 
@@ -154,9 +215,12 @@ about 1.1 GB) from Hugging Face.
 
 ### Desktop skill search
 
-Use `shaula-search --index-dir PATH "create chapters from a timestamped transcript"`
-to inspect candidate skills without routing or executing one. Omit the query to
-keep the indexes warm for further searches. Use `-k 10` to see more candidates.
+Use `shaula-search "create chapters from a timestamped transcript"` to inspect candidate
+skills without routing or executing one. It searches the installed skills, the ones added
+with `shaula-add`, and the index when there is one (`--index-dir PATH` when it is not in
+`~/.shaula/indices`). Without a search model it matches by keyword, and `--method` has no
+effect. Omit the query to keep the indexes warm for further searches. Use `-k 10` to see
+more candidates.
 
 - `--method dense`: the existing multilingual E5 retrieval and scoring.
 - `--method reranked`: keep the hybrid discovery candidate rows, then score each

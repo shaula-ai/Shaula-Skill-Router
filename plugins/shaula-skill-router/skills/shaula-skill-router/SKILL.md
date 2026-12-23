@@ -1,6 +1,6 @@
 ---
 name: shaula-skill-router
-description: Find the right agent skill or CLI tool for a task by searching the skills installed on this machine, and a local index when the user has one, with Shaula Skill Router, instead of guessing from memory or loading every skill description into context. Use this whenever a task needs specialised know-how, a named product, API or file format, or a multi-step workflow that no skill already in context covers; whenever the user asks "is there a skill or tool for…", "which tool should I use", 「有沒有 skill 可以…」, 「幫我找能做 X 的工具」, 「這要用哪個工具」; or names a skill you do not recognise. Works for requests in Chinese, English or a mix of both. Skip it when a skill already in context covers the task.
+description: Search all installed skills first for any contract, invoice, slides or other task that no skill in context clearly covers. Use it on your own, without being asked, when a task involves a professional document (contract, invoice, report, slides, job post), marketing, a legal or privacy check, a named product, API or file format, or a workflow of several steps, because the list of skills in context can be cut short and leaves out the ones installed for the other agent (Claude Code or Codex). Use it whenever the user asks "is there a skill or tool for…", "which tool should I use", 「有沒有 skill 可以…」, 「幫我找能做 X 的工具」, 「這要用哪個工具」, or names a skill you do not recognise. Works for requests in Chinese, English or a mix of both. Skip it for a quick question or a small edit, and when a skill already in context covers the task.
 ---
 
 # Shaula Skill Router
@@ -10,18 +10,17 @@ of skills when the user has installed one: more than fits in context. It returns
 list of candidates. It retrieves; you decide. The right skill is often not the first result, and a
 skill with a thin description is found less often. So read the shortlist before acting on it.
 
-## 1. Decide whether to search
+## 1. Search first, then decide
 
-Search when the task calls for something you would otherwise improvise: a specific product or
-API, an unusual file format, a domain procedure (legal, finance, lab work), or a workflow someone
-has probably already packaged.
+If you opened this skill for a task, make the search below before you start on the task. It is one
+call, and only its results tell you whether the user has a skill for this. That you could do the
+task unaided is no reason to skip it: a user who installed a skill for a task wants it done that
+way. When nothing in the results fits, do the task without one: following a poorly matched skill
+costs more than doing the task directly.
 
-Skip the search when a skill already in context fits, or when the task is something you do well
-unaided. A search is cheap, but following a poorly matched skill costs more than doing the task
-directly.
-
-When the user asks outright whether a skill exists, search even if a skill in context already
-fits, and name that in-context skill first in your answer.
+Do not search for a quick question or a small edit, or when a skill already in context fits. When
+the user asks outright whether a skill exists, search even then, and name the in-context skill
+first in your answer.
 
 ## 2. Search with two phrasings
 
@@ -100,22 +99,23 @@ User: 「直播逐字稿每一句都有時間，幫我切成可以直接貼到 Y
 }
 ```
 
-### Without the MCP tool
+### When you do not see the tool
 
-If `search_skills` is not available, a shell command searches an index and the skills added with
-`shaula-add`. It does not search the installed skills, and it needs a search model:
+Some agents list a server's tools only when asked: look for `search_skills` among the tools you can
+load (Codex calls it `mcp__shaula__search_skills`). If it is not there, the same search runs from a
+shell:
 
 ```bash
 shaula-search "<query>" --alt "<query_alt>" -k 8
 ```
 
-Add `--also "<message>" --also "<message_alt>"` when the query is your rewrite of what the user
-wrote. This prints its results as JSON. Add `--index-dir <folder>` to every call, including
-`--describe`, when the catalog is not in the default location. On Windows set `PYTHONUTF8=1` so
-Chinese arguments survive. Each call starts a new process and loads the embedding model, which takes about
-20 seconds, so prefer the MCP tool when you expect to search more than once. For a keyword-only
-search that answers in a few seconds, add `--method lexical`; it skips the model, so the wording
-has to share words with the skill's name, description or trigger phrases.
+It searches the installed skills, the ones added with `shaula-add` and the index when there is one,
+and prints the results as JSON. Add `--also "<message>" --also "<message_alt>"` when the query is
+your rewrite of what the user wrote. Add `--index-dir <folder>` to every call, including
+`--describe`, when an index is not in the default location. Without a search model it answers in
+about a second. With one, each call loads the model first, which takes about 20 seconds, so prefer
+the tool when you expect to search more than once; `--method lexical` skips the model and matches
+by words alone.
 
 ## 3. Read the shortlist and choose
 
@@ -123,10 +123,10 @@ What comes back depends on what the machine holds.
 
 **Installed skills.** A result with `installed` (`["claude"]`, `["codex"]` or both) is already on
 this machine and needs no installing: `source.path` is its `SKILL.md`, which you can read and
-follow even when it was installed for the other agent. When the machine has no index, the three
-installed skills nearest the request are listed, and `match` says how near each is. `close` and
+follow even when it was installed for the other agent. When the machine has no index, up to
+five installed skills are listed, best first, and `match` says how near each is. `close` and
 `related` come with the description; read it before relying on the skill. `nearest` is a one-line
-entry (`brief`): only the nearest of what is installed, and often unrelated. Skip it unless its
+entry (`brief`): only among the nearest of what is installed, and often unrelated. Skip it unless its
 line fits the task, and call `get_skill` to read the whole description before choosing it. A
 server without a search model matches keywords and cannot tell how near a skill is, so every
 result it gives is `nearest`: judge each by its line. An entry that holds only `notice` is a

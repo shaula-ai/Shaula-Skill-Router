@@ -27,8 +27,8 @@ If the agent started before `shaula-mcp` was on `PATH`, the server shows as fail
 then waits 15 minutes before it tries again, also after a restart.
 
 Without a model, installed skills are matched by keyword: a request has to share words with a
-skill's name or description, and up to five skills come back as one line each. With a model they
-are matched by meaning, across Chinese and English. The compressed model needs no PyTorch; it is a
+skill's name or description, and up to five skills come back as one line each. With a model,
+closeness in meaning, across Chinese and English, counts as well. The compressed model needs no PyTorch; it is a
 folder made once with `benchmark/make_onnx_model.py` and named in `SHAULA_ONNX_MODEL`. The
 repository's `README.md` says how to make it and what was measured.
 
@@ -54,6 +54,17 @@ under a second.
 ```bash
 codex plugin marketplace add shaula-ai/Shaula-Skill-Router
 codex plugin add shaula-skill-router@shaula
+```
+
+## Have the agent look for a skill before every task
+
+Asked to find a skill, the agent searches. Given a task and no word about skills, it often starts
+without searching. To have it look first, add this to `AGENTS.md` (Codex) or `CLAUDE.md` (Claude
+Code):
+
+```
+Before you start a task, other than a quick question or a small edit, use the shaula-skill-router
+skill to look for an installed skill that covers it.
 ```
 
 ## Claude Desktop, Cursor and other MCP clients

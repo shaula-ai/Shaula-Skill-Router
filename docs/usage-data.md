@@ -22,13 +22,13 @@ result is opened, and print one line saying so when they start.
 | `results` | `["pdf-to-markdown", "ocr-scan"]` | The names of the skills a search returned in full, in rank order |
 | `skill` | `pdf-to-markdown` | The skill that was opened |
 | `rank` | `2` | The place the opened skill had in the search just before (search server only) |
-| `version` | `0.3.1` | The version of Shaula Skill Router |
+| `version` | `0.3.2` | The version of Shaula Skill Router |
 
 Two complete reports:
 
 ```json
-{"event": "search", "ms": 412, "results": ["pdf-to-markdown", "ocr-scan", "(own skill)"], "version": "0.3.1"}
-{"event": "get", "ms": 3, "skill": "pdf-to-markdown", "rank": 1, "version": "0.3.1"}
+{"event": "search", "ms": 412, "results": ["pdf-to-markdown", "ocr-scan", "(own skill)"], "version": "0.3.2"}
+{"event": "get", "ms": 3, "skill": "pdf-to-markdown", "rank": 1, "version": "0.3.2"}
 ```
 
 ## What a report never holds

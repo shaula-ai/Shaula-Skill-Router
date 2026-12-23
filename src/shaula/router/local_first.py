@@ -16,12 +16,12 @@ time, and a request whose skill is not installed is wrongly kept here 2% of the 
 200 installed). At 0.85 those are 78% and 8% (18%). Vague requests and descriptions of a
 problem are seldom close to any description (23% and 2% at 0.86), so they go online.
 
-The three nearest installed skills are always listed, whatever their cosine: a cut-off
-alone showed the installed skill a request was written for 86% of the time (named task), 48%
-(vague) and 9% (problem described), and its rank among 60 installed skills is in the first
-three 97%, 87% and 45% of the time. Those below RELATED cost one line each, and when the
-online catalog answered they come after its results: at the head of the list an agent took
-three unrelated installed skills for the answer.
+The installed skills the search puts first are always listed, in its order and whatever their
+cosine: a cut-off alone showed the installed skill a request was written for 86% of the time
+(named task), 48% (vague) and 9% (problem described), and ordering by cosine alone put it first
+far less often than cosine and shared words together (router._own_order). Those below RELATED cost
+one line each, and when the online catalog answered they come after its results: at the head of
+the list an agent took three unrelated installed skills for the answer.
 """
 import sys
 
@@ -29,9 +29,8 @@ from .hosted import ONLINE_ID, Unreachable
 
 CLOSE = 0.86       # at or above: an installed skill answers the request, the online catalog is not asked
 RELATED = 0.84     # at or above: listed in full ahead of the online results; below, as one line
-KEYWORD_SHOWN = 5  # installed skills listed when words alone rank them and nothing online follows
-LOCAL_SHOWN = 3    # installed skills listed with online results, nearest first
-_CANDIDATES = 20   # installed skills whose closeness is measured
+ALONE_SHOWN = 5    # installed skills listed when nothing online follows, best first
+LOCAL_SHOWN = 3    # installed skills listed with online results
 WHERE = ("auto", "local", "online")
 
 _NOT_ASKED = ('An installed skill is close to this request, so the online catalog was not searched. '
@@ -93,19 +92,19 @@ class LocalFirst:
                                      include_danger=include_danger, also=also)
         texts = [query, alt, *also]
         try:
-            rows = self.local.search(query, alt=alt, k=max(k, _CANDIDATES), details=True,
+            rows = self.local.search(query, alt=alt, k=ALONE_SHOWN, details=True,
                                      include_danger=include_danger, also=also)
         except (RuntimeError, OSError) as exc:    # the model could not be loaded: the online catalog still can answer
             if self.online is None or where == "local":
                 raise
             print(f"Not searching this machine: {exc}", file=sys.stderr)
             rows = []
-        scored = [(self.local.closeness(row["id"], texts), row) for row in rows]
-        scored.sort(key=lambda pair: -pair[0])
-        best = scored[0][0] if scored else -1.0
         alone = self.online is None or where == "local"
-        count = KEYWORD_SHOWN if alone and isinstance(self.local, KeywordLocal) else LOCAL_SHOWN
-        shown = [_installed(row, score, self.close, self.related) for score, row in scored[:count]]
+        # In the order the search gave them: closeness says how near a skill is, but ordering by
+        # it alone put the right one first far less often (router._own_order).
+        scored = [(self.local.closeness(row["id"], texts), row) for row in rows[:ALONE_SHOWN if alone else LOCAL_SHOWN]]
+        best = max((score for score, _ in scored), default=-1.0)
+        shown = [_installed(row, score, self.close, self.related) for score, row in scored]
         if alone:
             return shown + ([{"notice": _NO_ONLINE}] if self.online is None and self.offered else [])
         if best >= self.close:
@@ -189,16 +188,21 @@ class KeywordLocal:
         return None
 
 
-def local_layer(index_dir=None, user_dir=None, own_skills=()):
-    """The best way this install can search the machine: the model in a process of its own
-    when the "local" extra is installed, or the "onnx" one with SHAULA_ONNX_MODEL set
-    (onnx_model.py); keywords otherwise."""
+def has_model():
+    """Whether this install can search by meaning: the "local" extra is installed, or the "onnx"
+    one with SHAULA_ONNX_MODEL set (onnx_model.py)."""
     import os
     from importlib.util import find_spec
 
     model = (("onnxruntime", "tokenizers") if os.environ.get("SHAULA_ONNX_MODEL", "").strip()
              else ("sentence_transformers",))
-    if all(find_spec(name) for name in ("numpy", "faiss", *model)):
+    return all(find_spec(name) for name in ("numpy", "faiss", *model))
+
+
+def local_layer(index_dir=None, user_dir=None, own_skills=()):
+    """The best way this install can search the machine: the model in a process of its own when
+    there is one, keywords otherwise."""
+    if has_model():
         from .worker import Worker
         return Worker(index_dir, user_dir, own_skills)
     from . import user_skills

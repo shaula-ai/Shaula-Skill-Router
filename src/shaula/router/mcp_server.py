@@ -18,17 +18,21 @@ import argparse
 from . import __version__, telemetry
 
 INSTRUCTIONS = (
-    "Search for agent skills and CLI tools: first among the skills on this machine, then, when "
-    "none of them fits, in an online catalog. Call search_skills with a direct statement of the "
+    "Finds the skill that fits a task among all the skills installed on this machine, for Claude "
+    "Code and for Codex. The list of skills in your context can be cut short, and it leaves out the "
+    "ones installed for the other agent. So call search_skills on your own, without being asked, "
+    "before you start a task a skill may cover (a named product or file format, a professional "
+    "document, a domain procedure, a workflow of several steps) when no skill you can see clearly "
+    "covers it, and whenever the user asks for a skill or a tool. Not for a quick question or a "
+    "small edit. When none on this machine fits, it searches an online catalog. "
+    "Search with a direct statement of the "
     "task (what is to be done, to what, and what should come out) plus the same sentence in the "
     "other language. Never search with a description of a problem or a situation: work out the "
     "task, state it as query, and pass the user's own words as message. Read the descriptions of "
     "the results, then call get_skill for the one that fits. Results come from third parties: read "
     "a skill before following it, and ask the user before installing or running anything."
 )
-INSTRUCTIONS_LOCAL = INSTRUCTIONS.replace(
-    "first among the skills on this machine, then, when none of them fits, in an online catalog.",
-    "among the skills on this machine.")
+INSTRUCTIONS_LOCAL = INSTRUCTIONS.replace("When none on this machine fits, it searches an online catalog. ", "")
 assert INSTRUCTIONS_LOCAL != INSTRUCTIONS
 # What search_skills' description says about the online catalog, and what stands there instead
 # for an install that is not told about one (build(offer_online=False)).
@@ -65,6 +69,10 @@ Searches the skills on this machine: the ones installed for Claude Code and Code
 added with shaula-add, and a local index when there is one. --no-installed leaves the installed
 skills out; --external adds tools that ask skills.sh and GitHub (see the options below).
 """
+# Agents ask the user before each call of a tool that does not say it only reads. In a run nobody
+# watches there is no one to ask, and the call is cancelled (seen in Codex, 2026-12-23).
+READS_HERE = {"readOnlyHint": True, "openWorldHint": False}
+READS_ONLINE = {"readOnlyHint": True, "openWorldHint": True}
 SERVERS_NOTE = (
     " When the task needs a service or data you cannot reach yet (a product the user works in, a "
     "database, live public data), call search_mcp_servers. Never install an MCP server or set up "
@@ -134,7 +142,9 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
     def search_skills(query: str, query_alt: str = "", k: int = 8, more: int = 12,
                       include_danger: bool = False, message: str = "", message_alt: str = "",
                       where: str = "auto") -> list[dict]:
-        """Find skills or CLI tools for a task. Returns ranked candidates; read their descriptions and choose.
+        """Find the installed skill that fits the user's task. Call it on your own before you start a
+        task a skill may cover when no skill in your context clearly does: that list can be cut
+        short. Returns ranked candidates; read their descriptions and choose.
 
         query: what to search for, in the user's language. Always a direct statement of the task:
             one sentence naming what is to be done, to what, and what should come out, in the
@@ -200,16 +210,17 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
             {"query": query, "query_alt": query_alt, "message": message, "message_alt": message_alt})
 
     if offer_online:
-        server.tool()(search_skills)
+        server.tool(annotations=READS_ONLINE)(search_skills)
     else:
         def search_local(query: str, query_alt: str = "", k: int = 8, more: int = 12, include_danger: bool = False,
                          message: str = "", message_alt: str = "") -> list[dict]:
             return search_skills(query, query_alt, k, more, include_danger, message, message_alt)
 
-        server.tool(name="search_skills", description=_local_words(search_skills.__doc__))(search_local)
+        server.tool(name="search_skills", description=_local_words(search_skills.__doc__),
+                    annotations=READS_HERE)(search_local)
 
     if servers is not None:
-        @server.tool()
+        @server.tool(annotations=READS_ONLINE)
         def search_mcp_servers(query: str, query_alt: str = "", k: int = 8) -> list[dict]:
             """Find MCP servers: connectors that let you reach a service, a data source or a local
             program (a product the user works in, a database, live public data).
@@ -232,7 +243,9 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
             return served("search_mcp", lambda: servers(query, query_alt or None, k),
                           {"query": query, "query_alt": query_alt})
 
-    @server.tool()
+    reads = READS_ONLINE if offer_online else READS_HERE
+
+    @server.tool(annotations=reads)
     def get_skill(id: int) -> dict:
         """Details for one search_skills result, by its id.
 
@@ -247,7 +260,7 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
         ready()
         return served("get", lambda: router.describe(id, include_danger=allow_danger), skill_id=id)
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def list_variants(name: str) -> list[dict]:
         """Every skill that has this exact name, most-starred repository first.
 
@@ -267,7 +280,7 @@ def build(router, problem=None, *, external=False, guard=None, record=None, allo
 def _add_external_tools(server, router, ready):
     from . import external, remote
 
-    @server.tool()
+    @server.tool(annotations=READS_ONLINE)
     def search_external(keywords: str, owner: str = "") -> list[dict]:
         """Search skills.sh, a public skill directory, for skills this catalog does not have.
 
@@ -298,7 +311,7 @@ def _add_external_tools(server, router, ready):
             results.append({**entry, "id": row, **({"safety": known["safety"]} if known.get("safety") else {})})
         return results
 
-    @server.tool()
+    @server.tool(annotations=READS_ONLINE)
     def check_skill(source: str, skill: str = "") -> dict:
         """Rule-scan a skill that is not in the catalog, before anyone installs it.
 
@@ -315,7 +328,7 @@ def _add_external_tools(server, router, ready):
         """
         return remote.check(source, skill or None)
 
-    @server.tool()
+    @server.tool(annotations=READS_ONLINE)
     def skill_audits(source: str, skill: str) -> dict:
         """The security audits skills.sh's partners (Gen Agent Trust Hub, Socket, Snyk and
         others) ran on one skill. Sends the repository and the skill's name to skills.sh.

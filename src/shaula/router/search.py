@@ -1,13 +1,14 @@
-"""Interactive or one-shot read-only skill search."""
+"""Interactive or one-shot read-only skill search: the skills installed on this machine, the ones
+added with shaula-add, and the index when there is one. Without a search model it matches keywords."""
 import argparse
 import json
 import re
 import sys
 import time
 
-from . import telemetry
+from . import installed, telemetry, user_skills
+from .local_first import KeywordLocal, has_model
 from .query_rewrite import rewrite
-from .router import SkillRouter
 
 
 def add_options(parser):
@@ -58,6 +59,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--index-dir", help="default: ~/.shaula/indices")
     parser.add_argument("--user-dir", help="skills added with shaula-add; default: ~/.shaula/user-skills")
+    parser.add_argument("--no-installed", action="store_true",
+                        help="leave out the skills installed for Claude Code and Codex")
     parser.add_argument("--describe", type=int, metavar="ID",
                         help="print the details of one result (source, or input schema and an example)")
     parser.add_argument("--variants", metavar="NAME",
@@ -67,7 +70,13 @@ def main():
     report = telemetry.Reporter()
     report.notice()
     try:
-        router = SkillRouter(index_dir=args.index_dir, user_dir=args.user_dir)
+        own = [] if args.no_installed else installed.find()
+        if has_model():
+            from .router import SkillRouter
+            router = SkillRouter(index_dir=args.index_dir, user_dir=args.user_dir, own_skills=own)
+        else:
+            router = KeywordLocal([*user_skills.load(args.user_dir), *own])
+            router._own_skills_only()     # says so when there is nothing to search
         if args.describe is not None:
             started = time.perf_counter()
             detail = router.describe(args.describe)

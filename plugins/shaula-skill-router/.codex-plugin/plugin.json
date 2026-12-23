@@ -1,6 +1,6 @@
 {
   "name": "shaula-skill-router",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Find the right agent skill for a task, in Chinese or English: it searches the skills already installed on this machine, on the machine. Adds the search tools and teaches the agent when to search and how to read the results.",
   "author": {
     "name": "shaula-ai"

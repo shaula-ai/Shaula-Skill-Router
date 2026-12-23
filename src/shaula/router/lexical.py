@@ -132,6 +132,11 @@ class KeywordIndex(LexicalIndex):
 
     def rank(self, texts, depth=50):
         """Rows that share words with any of the wordings, best first."""
+        total = self.scores(texts, depth)
+        return sorted(total, key=lambda row: (-total[row], row))
+
+    def scores(self, texts, depth=50):
+        """{row: score} for the rows that share words with any of the wordings."""
         texts = [text for text in dict.fromkeys(texts) if text and text.strip()]
         chinese = [text for text in texts if _HAN.search(text)]
         english = [text for text in texts if not _HAN.search(text)]
@@ -144,7 +149,7 @@ class KeywordIndex(LexicalIndex):
             for text in wordings:
                 for row, score in self._scores(text, depth):
                     total[row] = total.get(row, 0.0) + score / len(wordings)
-        return sorted(total, key=lambda row: (-total[row], row))
+        return total
 
 
 def fuse_channels(channels, weights=None, pinned=(), agreement=_AGREEMENT, languages=None, own_language=None,

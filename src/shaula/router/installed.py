@@ -26,7 +26,7 @@ from . import user_skills
 
 MOST = 3000                 # skills taken from one machine
 _DEPTH = 6                  # folders below a root: marketplace/plugin/version/skills/name
-_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv"}
+_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".trash"}   # .trash: deleted skills
 _OURS = {"shaula-skill-router", "shaula-write-triggers"}   # the skills that call this search
 _ABOVE = 6                  # how far above the working folder a project's skills are looked for
 

@@ -26,6 +26,7 @@ def test_installed_skills_of_both_agents_are_found_once_and_offered_ones_are_not
     skill(home / ".claude" / "plugins" / "synced" / "account" / "legal" / "skills" / "nda", "nda", "Review an NDA")
     skill(home / ".codex" / ".tmp" / "plugins" / "plugins" / "offered" / "skills" / "zoom", "zoom", "Not installed")
     skill(home / ".claude" / "skills" / "lease" / "inner", "inner", "A file of the lease skill, not a skill")
+    skill(home / ".claude" / "skills" / ".trash" / "1796-ab" / "old", "old", "Deleted by the user")
     skill(home / ".claude" / "skills" / "router", "shaula-skill-router", "The skill that calls this search")
     skill(work / ".claude" / "skills" / "deploy", "deploy", "Deploy this project")
     (work.parent / ".git").mkdir()
@@ -101,8 +102,9 @@ def test_without_a_close_one_the_online_results_follow_the_related_installed_ski
         ("lease", 0, "related"), ("tenancy", ONLINE_ID + 7, None), ("pdf", 1, "nearest")]
     assert found[2] == {"id": 1, "name": "pdf", "brief": "pdf", "installed": ["claude"], "match": "nearest"}
     assert online.asked == ["審租約"]
-    far = ask(LocalFirst(Local([0.2, 0.3]), online))               # merely nearest: after the online results
-    assert [(r["name"], r.get("match")) for r in far] == [("tenancy", None), ("pdf", "nearest"), ("lease", "nearest")]
+    # merely nearest: after the online results, in the order the search gave them
+    far = ask(LocalFirst(Local([0.2, 0.3]), online))
+    assert [(r["name"], r.get("match")) for r in far] == [("tenancy", None), ("lease", "nearest"), ("pdf", "nearest")]
     assert ask(LocalFirst(Local([0.84, 0.5]), online), where="local") == [found[0], found[2]]
 
 
@@ -251,7 +253,7 @@ def test_without_the_model_installed_skills_are_matched_by_keyword_and_every_req
 
 
 def test_keywords_find_a_skill_described_in_english_from_a_chinese_request():
-    from shaula.router.local_first import KEYWORD_SHOWN, KeywordLocal
+    from shaula.router.local_first import ALONE_SHOWN, KeywordLocal
     from shaula.router.zh_terms import english
 
     skills = [{"name": n, "description": d} for n, d in [
@@ -272,7 +274,73 @@ def test_keywords_find_a_skill_described_in_english_from_a_chinese_request():
     assert first("filling PDFs") == "pdf"          # by stem
     assert first("單元測試") == "unit-test-check"    # Chinese descriptions are still matched
     assert layers.search("謝謝") == [] and english("謝謝") == ""
-    assert len(layers.search("檢查專案 review contract invoice slide pdf")) == KEYWORD_SHOWN
+    assert len(layers.search("檢查專案 review contract invoice slide pdf")) == ALONE_SHOWN
+
+
+def test_with_a_model_shared_words_count_beside_closeness_when_installed_skills_are_ordered(tmp_path, monkeypatch):
+    """By closeness alone, skills described in the language of the request stood above the right one."""
+    monkeypatch.setenv("SHAULA_CACHE_DIR", str(tmp_path / "cache"))
+    skills = [{"name": "contract-review", "description": "Review a contract and flag risky clauses"},
+              {"name": "code-check", "description": "檢查程式碼品質"},
+              {"name": "copywriting", "description": "撰寫行銷文案"},
+              {"name": "deploy", "description": "Deploy an app to a server"}]
+    near = {"contract": 0.85, "檢查程式": 0.88, "行銷": 0.86, "Deploy": 0.75}   # to any wording of the request
+
+    class Model:
+        def get_sentence_embedding_dimension(self):
+            return 2
+
+        def encode(self, texts, **_):
+            close = [next((c for word, c in near.items() if word in text and text.startswith("passage")), 1.0)
+                     for text in texts]
+            return np.array([[c, (1 - c * c) ** 0.5] for c in close], dtype="float32")
+
+    router = SkillRouter(index_dir=tmp_path, user_dir=tmp_path, own_skills=skills, shared_model=Model())
+    layers = LocalFirst(router, offered=False)
+    found = layers.search("幫我檢查合約", alt="review a contract")
+    assert found[0]["name"] == "contract-review" and found[0]["match"] == "related"
+    assert max(found, key=lambda row: row["match"] == "close")["name"] == "code-check"    # closeness is still reported
+    assert layers.search("use deploy", alt="用 deploy 部署")[0]["name"] == "deploy"        # asked for by name
+    assert len(layers.search("部署")) == 4
+
+
+def test_the_shell_and_python_find_installed_skills_without_the_model_libraries(tmp_path):
+    """An agent that does not see the server's tools falls back to shaula-search."""
+    import os
+    import subprocess
+    import sys
+
+    skill(tmp_path / "skills" / "contract-review", "contract-review", "Review a vendor contract " + "and more " * 60)
+    skill(tmp_path / "skills" / "pdf", "pdf", "Fill in PDF files")
+    code = "; ".join([
+        "import sys",
+        "sys.modules.update(dict.fromkeys(('numpy', 'faiss', 'torch')))",
+        "from importlib import util; real = util.find_spec",
+        "util.find_spec = lambda name, *a: None if name in ('numpy', 'faiss') else real(name, *a)",
+        "from shaula.router import find_skills, search",
+        "print([s['name'] for s in find_skills('檢查合約', 'review a contract')], "
+        "len(find_skills('檢查合約')[0]['description']) > 500, find_skills(' '))",
+        "sys.argv = ['shaula-search', '檢查合約', '--alt', 'review a contract', '--method', 'lexical']",
+        "search.main()"])
+    env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PYTHONUTF8": "1",
+           "SHAULA_SKILL_DIRS": str(tmp_path / "skills")}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf8",
+                          env=env, cwd=tmp_path)
+    first, _, rest = done.stdout.partition("\n")
+    assert first == "['contract-review'] True []", done.stderr
+    assert [row["name"] for row in json.loads(rest)] == ["contract-review"]
+
+
+def test_every_tool_says_it_only_reads():
+    import asyncio
+
+    from shaula.router.mcp_server import build
+
+    for told in (True, False):
+        server = build(LocalFirst(None, Online()), external=True, servers=lambda *_: [], offer_online=told)
+        hints = {tool.name: tool.annotations for tool in asyncio.run(server.list_tools())}
+        assert len(hints) == 7 and all(hint.readOnlyHint for hint in hints.values())
+        assert hints["search_skills"].openWorldHint is told      # without an online catalog it stays on this machine
 
 
 def test_the_server_reports_its_own_version():

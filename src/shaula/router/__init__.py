@@ -13,13 +13,18 @@ Quick usage::
     if not r.ok:
         for e in r.errors: print("ERROR:", e)
 
+    # The skills installed on this machine that fit a request (no model needed)
+    from shaula.router import find_skills
+    for skill in find_skills("檢查租約", "review a lease"):
+        print(skill["name"], skill["source"]["path"])
+
 The package makes no external API calls. Path B of the router returns
 empty params; the caller decides how to fill them.
 """
 
 from shaula.router import validator
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 
 def __getattr__(name):
@@ -61,4 +66,28 @@ def route(query: str):
     """Route an intent using the lazily initialized default router."""
     return _default_router.route(query)
 
-__all__ = ["SkillRouter", "route", "validator"]
+
+_installed = None
+
+
+def find_skills(request: str, *wordings: str, k: int = 5) -> list[dict]:
+    """The skills installed on this machine that fit a request, best first, each with its name,
+    full description and the path of its SKILL.md: for a program that runs a model of its own.
+
+    request and wordings say the same task in different words. Give it in Chinese and in English
+    (most skills are described in English), and add the person's own words when a model rewrote
+    them. The skills are read once, at the first call. Nothing is sent anywhere.
+    """
+    global _installed
+    if _installed is None:
+        from shaula.router import installed, local_first
+        layer = local_first.local_layer(own_skills=installed.find())
+        layer._own_skills_only()     # raises when there is nothing to search
+        _installed = layer
+    if not request.strip():
+        return []
+    alt, also = (wordings[0], wordings[1:]) if wordings else (None, ())
+    return [_installed.describe(row["id"]) for row in _installed.search(request, alt=alt, also=also, k=k)]
+
+
+__all__ = ["SkillRouter", "find_skills", "route", "validator"]
